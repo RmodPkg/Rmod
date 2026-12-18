@@ -1,0 +1,111 @@
+# What Types of Models Can I Express?
+
+We can distinguish models along various dimensions.
+This makes it easier to explain what can and cannot be expressed in Rmod.
+
+## Dynamic Versus Static
+
+We call a model "dynamic" if variables are related to each other over different periods of time.
+In contrast, a model is called "static" if time plays no role or all variables occurring in this model have the same time index.
+Computing the steady state of a dynamic model becomes a static problem.
+
+::: {.callout-note}
+**Rmod supports both types.**
+:::
+
+## Discrete Time Versus Continuous Time
+
+Dynamic models can be written in discrete time or continuous time.
+The former means that variables are measured at fixed periodic time intervals, like a year, a quarter, or a month.
+A discrete time model is typically given as a set of difference equations.
+By contrast, a continuous time model is typically characterized by a set of differential equations.
+
+::: {.callout-note}
+**Rmod only supports discrete time models.**
+:::
+
+## Backward-Looking Versus Forward-Looking
+
+A model equation is backward-looking if it only depends on present-time variables and previous-period variables (or pre-determined variables).
+By contrast, a forward-looking equation depends only on present-time variables and future variables.
+A model is backward-looking if there is at least one backward-looking equation and no forward-looking one.
+
+A backward-looking model can be solved by simply iterating forward from the initial conditions.
+Its dynamics are stable if all eigenvalues of the linearized system lie inside the unit circle (Blanchard-Kahn condition for the case without forward-looking variables).
+Purely forward-looking models are also possible in principle, but then no variable is pinned down by history and the path is driven entirely by the terminal condition and exogenous changes.
+Most economic models are mixed: they contain both backward-looking (e.g. capital accumulation) and forward-looking equations (e.g. Euler equations).
+For these, a unique stable path requires that the number of eigenvalues outside the unit circle equals the number of non-predetermined forward-looking variables.
+
+Because the terminal condition is given by the final steady state, a model can only be solved if this steady state exists and can be computed.
+Models with trends therefore have to be detrended first, so that they converge to a balanced growth path, which is a steady state of the transformed variables.
+
+
+::: {.callout-note}
+**Rmod handles all these types of models as long as there exists a unique initial and a unique final steady state** and the Blanchard-Kahn conditions hold for the dynamics.
+:::
+
+## Finite Horizon Versus Infinite Horizon
+
+A model has an infinite horizon if agents plan beyond the last simulated period.
+This does not necessarily mean that agents are infinitely lived; they could die and be replaced by new but similar agents.
+In a numerical solution, the simulation is truncated at some final period and an assumption about the behavior of the variables afterwards is needed.
+For infinite horizon problems the natural terminal condition is that the dynamic system has settled in its (new) steady state.
+By contrast, in finite horizon problems the end of time is part of the model with an explicitly given terminal condition.
+
+::: {.callout-note}
+**Rmod currently only handles infinite horizon problems**, so the steady state is always used as the terminal condition.
+:::
+
+## Deterministic Versus Stochastic
+
+In a deterministic model, the path of all exogenous variables is known (or believed to be known) to the agents.
+In a stochastic model, random shocks make the future uncertain and agents form expectations over the distribution of future outcomes.
+Several forms of randomness can be distinguished.
+Aggregate shocks affect all agents at the same time, like a change in productivity.
+Idiosyncratic shocks hit agents individually, like unemployment or a change in individual income.
+Idiosyncratic shocks can be handled if the heterogeneity they create does not carry over into stocks, for instance because of an income pooling assumption (the representative household insures its members).
+Otherwise, the distribution of agents becomes a state variable of the model, which cannot be expressed in Rmod.
+
+Rmod solves the full non-linear model, but agents only have expectations with respect to the first moment of a shock distribution and treat them as if they come true with certainty.
+Uncertainty itself (higher moments) therefore plays no role in agents' decisions.
+Within this setup, both anticipated and unanticipated shocks are possible, depending on when agents learn about a shock.
+Nevertheless, stochastic simulations can be approximated by repeatedly drawing and revealing new unanticipated shocks period by period (extended path method).
+
+::: {.callout-note}
+Rmod has the same limitations as Dynare when using the perfect foresight solver.
+**Rmod can approximate stochastic simulations** via the extended path method.
+:::
+
+# What Types of Variables Are There?
+
+We have to distinguish three fundamental types of variables:
+
+- Endogenous variables
+- Exogenous variables
+- Parameters
+
+The first two types are time-dependent; parameters are not.
+All types can be multidimensional and in this case are represented by arrays.
+The size of each dimension is fixed.
+Each dimension is indexed by an index variable.
+Time is always the last dimension and the name of the time index is always `tt`.
+
+## Endogenous Variables
+
+An endogenous variable is a model output.
+Its values are determined by a model equation.
+Both are declared together in the `model` block of an Rmod model file.
+The last dimension of an endogenous variable is of size `tend`, the length of the simulation time horizon.
+
+## Exogenous Variables
+
+An exogenous variable is a model input.
+Like an endogenous variable its last dimension is of size `tend`.
+Shocks to the model are expressed as changes in exogenous variables.
+Exogenous variables are declared in the `calib` block.
+
+## Parameters
+
+A parameter is a model input.
+Like an exogenous variable it is declared in the `calib` block.
+The key difference is that a parameter does not vary in time.

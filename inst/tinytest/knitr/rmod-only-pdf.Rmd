@@ -1,0 +1,24 @@
+---
+title: "Rmod only (PDF)"
+output: pdf_document
+---
+
+This document deliberately contains **no** `{r}` chunk, so pandoc emits
+neither `\usepackage{fancyvrb}` nor the `Shaded` / `Highlighting` / `*Tok`
+definitions. The `rmod` engine has to supply its own.
+
+```{rmod, eval = FALSE}
+preproc:
+
+  Y@x@s = Y@x(X1@s,X2@s,X3@s)     | @s = 0, [tt], [tt+1] | @x = , _X1, _X2, _X3
+
+  # a comment with 100% special & characters {braces} _under_ $dollar$
+```
+
+```{rmod, eval = FALSE}
+model:
+
+  y = log(a) * x + b
+
+end
+```

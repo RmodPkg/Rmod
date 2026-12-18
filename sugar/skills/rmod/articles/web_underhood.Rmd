@@ -1,0 +1,249 @@
+---
+title: "How Does Rmod Work Under the Hood?"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+```{r, results = 'asis', echo = FALSE}
+if (knitr::is_html_output()) {
+  cat('<div style="text-align: right;">',
+    '[📄 Download this article as PDF](../pdfs/web_underhood_pdf.pdf){.btn .btn-sm .btn-outline-primary}',
+    '</div>',
+    sep = '\n')
+}
+```
+
+This vignette addresses some technical details about the inner workings of Rmod.
+
+# Overview of Key Dependencies
+
+The following table lists the key dependencies:
+
+| Feature                       | R                   |                C++ |
+|:------------------------------|:--------------------|:-------------------|
+| Dense arrays                  | base R              | Eigen/Tensor       |
+| Sparse matrices               | `Matrix`            | Eigen              |
+| Sparse solver                 | `Matrix`            | Eigen/SparseLU     |
+| Symbolic differentiation      | `Deriv`             | -                  |
+| Automatic differentiation     | `dual`              | Eigen/AutoDiff     |
+| Special functions & integrals | `stats`             | `BH` (Boost.Math)  |
+| Parallelism                   | `pbapply`           | OpenMP             |
+| Calibration partitioning      | `igraph`, `clue`    | -                  |
+| R/C++ data interface          | `Rcpp`, `RcppEigen` | `Rcpp`, `RcppEigen`|
+| Modern command line interface | `cli`               | -                  |
+
+# Parsing Rmod Files
+
+Rmod uses a multi-stage parsing approach that leverages R's parser wherever possible while adding custom logic for Rmod-specific constructs.
+This design avoids writing a custom lexer while still capturing the full expressiveness of the `.Rmod` format.
+In a first step all blocks are extracted from an Rmod file and passed through the [pre-processor](web_preproc.html).
+Since the Rmod syntax closely mirrors R syntax (with minor extensions), Rmod can delegate much of the heavy lifting to R's built-in parser.
+Each block is run through the internal `Rparsecheck()`, which passes the content through `parse()` to generate a list of expressions and catch syntax errors.
+We use the leniency of the R parser as expressions such as `x|bounds[0, 1]: x[tt] = rho * x[tt-1]` or `y := 1 - delta` are correctly parsed although they are not native R syntax (this would become a problem if one tries to evaluate such an expression).
+Once we can rely on a sufficiently correct syntax, we can extract and split declarations and model statements.
+All model statements are then passed through the R parser again to create the abstract syntax trees (AST) and check that only allowed operations, function calls, and object names are used.
+Having model equations stored in their AST form also makes it easy to apply other operations, such as reformatting, analyzing the conditional branch structure, converting to C++ syntax, etc.
+
+# Error Handling
+
+Rmod extends R's default error mechanism with a purpose-built handler.
+The specific purpose is to give the user more helpful error messages during the compilation of an Rmod file.
+This includes showing the exact location in an Rmod file where an error occurred, showing hints for common mistakes, etc.
+Rmod's parse checker reuses R's own parser in a loop, resuming after each error to collect multiple issues in one pass when possible.
+Errors are classified into five categories (`"input"`, `"preproc"`, `"syntax"`, `"grammar"`, `"logic"`) and thrown using a quiet `stop0()` that suppresses the stack trace for a cleaner look.
+Together, this gives users precise, actionable feedback that pinpoints the problem down to the character level.
+Rmod's error handling is only applied to the compilation process of a model file.
+Once running a model R's default error mechanisms apply again.
+
+# The `Deriv` Package
+
+Next to `cli`, `Deriv` is the only strong third-party dependency without which Rmod cannot work.
+It is the bare minimum to compile a static model, while `Matrix` or `RcppEigen` are also required for working with dynamic models.
+The `Deriv` package performs symbolic differentiation of R expressions, which is essential for pre-computing the Jacobian matrix and user-defined partial derivative functions symbolically.
+While this implies additional compile time computations (Rmod caches derivatives) it is vital for providing the best run time execution.
+
+Other useful features of `Deriv`:
+
+* also works directly on string objects
+* works on nested function calls (if defined in a given environment)
+* respects if/else clauses
+* simplifies expressions
+* optionally extracts common terms.
+
+# Distributions and Numerical Integration
+
+Distribution functions and `integrate()` share a common design: R and C++ paths are kept consistent across both symbolic differentiation (`Deriv`) and automatic differentiation (`dual` in R, `Eigen::AutoDiffScalar` in C++), and C++ headers are included on demand so models that do not use them incur no `BH` dependency.
+
+For **distributions**, Rmod registers analytical derivative rules in `Deriv::drule` on package load (using `logb()` inside rules to avoid name clashes with the `log` argument of `d*()` functions); unsupported shape derivatives (`pgamma()`, `pbeta()`, `pgenbeta()`) embed a marker that triggers a compile-time error whenever differentiated.
+In R AD mode, `dual_lift()` wraps allowed functions that have `Deriv::drule` entries but no native `dual` methods, evaluating the same rules via the chain rule.
+For C++, distribution calls are rewritten into canonical positional form with defaults filled in and mapped to thread-safe, non-throwing `Rmod::` functions in `inst/resources/distributions.h` (using Boost.Math via `BH` for gamma/beta/`digamma`), with templated `AutoDiffScalar` overloads enabled when Eigen's AutoDiff module is active.
+
+For **numerical integration**, `integrate(f, lower, upper, ...)` is lowered at compile time to an internal wrapper `Rmod_int__<f>(lower, upper, ...)`, allowing parameter forwarding, calibration partitioning, and `partial()` to work unchanged.
+In symbolic mode (`Deriv`, R and C++), per-model Leibniz rules are supplied via a custom `drule` environment: boundary derivatives evaluate $\pm f(\cdot)$ directly, while interior derivatives w.r.t. extra arguments or calibrated parameters lazily materialize symbolic integrand derivatives $\partial f/\partial \theta$ only when needed.
+In R AD mode, `.Rmod_integrate()` wraps `stats::integrate()`, adds Leibniz boundary terms, and runs scalar quadratures only for active `dual` gradient components (covering both explicit `dual` arguments and `dual` parameters captured from the environment during calibration).
+In C++, `inst/resources/integrate.h` uses non-throwing Boost.Math Gauss-Kronrod quadrature (safe under OpenMP); for AD, `Rmod::integrate_ad()` computes the value integral in plain `double`, adds boundary terms, and evaluates one 1D-seeded scalar quadrature per active `AutoDiffScalar` extra argument.
+
+# Partitioning the Calibration System Using Graph Theory
+
+Partitioning the calibration system into several sequential steps can dramatically increase the robustness of calibrating a model, making the procedure less dependent on good starting guesses for the root finding algorithm.
+The partitioning relies on converting the variable dependencies within the calibration system into a graph and finding the strongly connected components of the graph.
+The procedure requires solving a Hungarian assignment problem (via the `clue` package) as well as the `igraph` package which provides many of the required graph-theory based algorithms.
+As `igraph` is quite dependency-heavy, Rmod only suggests it and does not automatically import it.
+As soon as `igraph` is installed, Rmod uses it to perform a calibration partition (unless explicitly opted out with `compileRmod(..., calib_blocks = FALSE)`).
+See the vignette ["The Calibration System Partitioning Algorithm (CSPA)"](web_calib_part.html) for more details.
+
+# The C++ Compilation Process
+
+As of now, `ss()` and `dynsolve()` (including its accompanying functions) are also available in C++, while `calib()` remains R-only.
+The compilation pipeline is handled by `Rmod`, which orchestrates copying template files, code generation, and invocation of `Rcpp::sourceCpp()`.
+
+## Template Files and Code Generation
+
+C++ template files live in `inst/resources/` and include `data.h`, `data.cpp`, `dynamic.cpp`, `static.cpp`, `support.cpp`, and the interface files `interface_dynamic.cpp` and `interface_static.cpp`.
+These are copied either to a temporary directory for on-the-fly compilation or to a target directory when writing files to disk.
+`funcs.cpp` receives the generated C++ code for all model functions (steady-state, dynamic, and user-defined), while `funcs.h` contains the corresponding declarations.
+Variable declarations are injected into the `T_Rmoddata` class in `data.h` and `data.cpp`. During the build process every declared variable is extracted from the Rmod object - scalars, vectors, matrices, and tensors - and the appropriate C++ type declarations, resize logic, and assignment code are generated.
+For tensors, the `Eigen::Tensor` type from the `Eigen` module `Tensor` is used.
+
+## Data Interface Between R and C++
+
+Model data flows between R and C++ through a single `Rcpp::List` passed as a mutable reference.
+The interface function (e.g. `dynsolveC` which is wrapped by `dynsolve`) constructs a `T_Rmoddata` instance by copying the data from this list.
+After all computations and data manipulations to the `T_Rmoddata` instance in C++ are done, it is again converted back to the original `Rcpp::List` which is later used to update all variables in R.
+
+```{Rcpp, eval = FALSE}
+bool dynsolveC(..., Rcpp::List& InData) {
+  T_Rmoddata Rmoddata = T_Rmoddata(InData);
+  const bool check_success = dynsolve_cpp(..., Rmoddata);
+  Rmoddata.toRcppList(InData);
+  return check_success;
+}
+```
+
+The `T_Rmoddata` class holds a struct of user variables (`uservars`) and exposes a `std::unordered_map`-based `[]` accessor that retrieves any variable by name at runtime.
+This design avoids the need for code-generated accessor functions.
+`T_Rmoddata` just contains native thread-safe C++/Eigen data types managing their memory in complete isolation from the R instance,
+allowing fast in-place data manipulation in parallel.
+In addition, Rmod automatically creates `aliasing` code which generates references to the class members (`unpack.h`) such that model variables can be accessed by their original names, which makes the code more human-readable.
+
+## Pre-Compilation and the 'pimpl' Idiom
+
+Full recompilation of the large `RcppEigen` header tree is expensive.
+To mitigate this, Rmod can pre-compile the header into a precompiled header (PCH).
+A further speedup targets the non-model-specific supporting code (`static.cpp`, `dynamic.cpp` and `support.cpp`).
+These can be compiled once to a static library (`librmod.a` / `librmod.lib`) stored in the installed package's `precomplib/` directory.
+When this library is available, only the model-specific `funcs.cpp` and a much smaller `T_Rmoddata` need to be compiled per model.
+Using the static library requires a modified `T_Rmoddata` class that hides all data members behind the *pimpl* (pointer to implementation) idiom.
+Re-installing the Rmod package automatically wipes all pre-compiled code.
+Pre-compiled code is only used for on-the-fly compilations.
+Writing an Rmod model to an R/C++ package always uses the non-pimpl data class and is compiled from scratch.
+
+# Dynsolve Algorithm
+
+The `dynsolve` algorithm solves the transition path of a model. Let us work with the simple example of a Ramsey model without labor for illustration purposes.
+The dynamic system is characterized by two equations and two unknowns: $C$ and $K$ in
+
+$$
+	\begin{align*}
+		C_{t+1} &= \beta (1 + \alpha K_t^{\alpha-1} - \delta^K) C_t,\\
+		K_{t} &= (1-\delta^K)K_{t-1} + K_{t-1}^\alpha - C_t.
+	\end{align*}
+$$
+
+The $C$-$K$-system is both backward looking (capital accumulation) and forward looking (Euler equation).
+We cannot solve forward in time, we cannot solve backward in time.
+The approach of Rmod is to solve the full system simultaneously for all $t$ at once by stacking all equations for all time periods.
+The resulting system is then of order $(T * n) \times (T * n)$ where $n$ is the number of endogenous variables (2 in our example)
+and $T$ is the simulation horizon (e.g. 300). In our example this approach comes down to solving a non-linear system of equations of size 600 $\times$ 600.
+The dependence structure of the system can be summarized by the following binary matrix (1/0 variable appears/does not appear in the equation):
+
+$$
+  \begin{array}{c|cccccccccc}
+      & K_1 & C_1 & K_2 & C_2 & K_3 & C_3 & K_4 & C_4 & \cdots \\
+  \hline
+  eqC_1   & 1 & 1 & 0 & 1 & 0 & 0 & 0 & 0 & \cdots \\
+  eqK_1   & 1 & 1 & 0 & 0 & 0 & 0 & 0 & 0 & \cdots \\
+  eqC_2   & 0 & 0 & 1 & 1 & 0 & 1 & 0 & 0 & \cdots \\
+  eqK_2   & 1 & 0 & 1 & 1 & 0 & 0 & 0 & 0 & \cdots \\
+  eqC_3   & 0 & 0 & 0 & 0 & 1 & 1 & 0 & 1 & \cdots \\
+  eqK_3   & 0 & 0 & 1 & 0 & 1 & 1 & 0 & 0 & \cdots \\
+  \vdots& \vdots & \vdots & \vdots & \vdots & \vdots & \vdots & \vdots & \vdots & \ddots
+  \end{array}
+$$
+
+Rmod then applies Newton's method to the full system, which requires making a linear approximation of the system at each iteration step given by the Jacobian matrix $J_F$, which then needs to be LU factorized.
+One would think that this quickly becomes numerically challenging as a model and therefore the system gets larger, but there are two ingredients that make this approach very efficient.
+First, having computed the analytical derivatives for the small $n \times n$ system quickly allows us to evaluate the Jacobian of the full system.
+Second, the system is extremely sparse with entries concentrated along the diagonal (constant bandwidth) and can be solved very efficiently with a dedicated direct sparse solver such as SuperLU.
+While the number of entries of the Jacobian increases with the square of the number of endogenous variables, the number of non-zero entries increases linearly.
+In the example above 0.5% of the entries of $J_F$ are non-zero. In a more complex model with 65 endogenous variables $J_F$ is of size $19500 \times 19500$, but only 0.02% are non-zero.
+Solving such a system is $O(n)$ in operations and memory, compared to a dense solver with $O(n^3)$ in operations and $O(n^2)$ in memory.
+
+# Occasionally Binding Constraints
+
+This feature is still experimental. Rmod implements the 'minmax' root-finding formulation (see 'Complementarity Methods' in Miranda and Fackler, 2004) with some additional heuristics.
+The idea is that at each Newton step it is checked whether the new vector lies outside the boundary restrictions.
+If so, the vector is placed on the boundary and the Newton step is repeated for a temporarily reduced system (by manipulating the Jacobian matrix accordingly).
+The procedure is implemented in `findroot()` and `dynsolve()`.
+Boundary restrictions have to be passed as fixed numerical values.
+However, by introducing an auxiliary variable and the Lagrange multiplier of the Karush-Kuhn-Tucker condition explicitly to the Rmod file, one can model boundaries that effectively depend on other endogenous variables.
+This allows us to express a condition such as `0 <= x1[tt] <= 2 * x2[tt]`.
+
+# Computing the Blanchard-Kahn Condition
+
+The Blanchard-Kahn condition determines whether a linear rational expectations model has a unique stable solution.
+Linearizing around the calibration steady state gives
+
+$$ J_1 x_t + J_2 x_{t+1} + Z_t = 0, $$
+
+where $J_1$ and $J_2$ are the Jacobians of the non-linear system with respect to current and expected variables.
+If $J_2$ is invertible the solution is
+
+$$ x_{t+1} = -J_2^{-1}J_1 x_t - J_2^{-1}Z_t. $$
+
+We can drop the $Z_t$-term as we are just interested in the stability properties of the system, the $-J_2^{-1}J_1$-part.
+$J_2$ can be singular because of static relationships.
+We therefore solve the generalized eigenvalue problem
+
+$$ -J_1 v = \lambda J_2 v, $$
+
+with eigenvalues $\lambda_1, \dots, \lambda_n$.
+A unique stable solution exists if and only if the number of eigenvalues with $|\lambda| > 1$ equals the number of non-predetermined forward-looking variables. Intuitively, the model needs exactly as many eigenvalues "outside" the unit circle as variables that cannot be pinned down by history alone - these are the variables whose expectations must be anchored by the model equations themselves.
+
+## Constructing the Jacobians
+
+In the implementation $J_1$ and $J_2$ are derived from the full Jacobian of the dynamic system at the initial calibration, so stepping from `tt = 0` to `tt = 1` in the absence of any shocks.
+During the Newton algorithm, the first iteration provides a linear approximation; the upper-left block of this Jacobian is extracted.
+The used information is also easily accessible to the user.
+The values are given by the `jac` attribute of `Rmodfunc$dyn_func` (evaluated at calibration values).
+The corresponding relative positions in the Jacobian matrix are stored in `Rmodctrl$dynsolve$nzpos`.
+Variables with lags or leads beyond $t + 1$ are replaced by auxiliary variables with identities linking them to the nearest $t$ or $t + 1$ terms.
+
+## Eliminating Static Variables
+
+Static equations - those involving only contemporaneous variables - introduce under-determinacy.
+These are handled via a QR decomposition.
+Suppose $J x = 0$ with $J$ of size $n \times m$ where $n < m$.
+Partition the columns (representing the variables) into $x_d$ (dynamic) and $x_s$ (static):
+
+$$ J_d x_d + J_s x_s = 0. $$
+
+Compute the QR decomposition $J_s = Q R$, where $R$ has $s$ upper-triangular non-zero rows at the top (with $s = \text{rank}(J_s)$) and $n - s$ zero rows below.
+Left-multiplying by $Q^\prime$ and using $Q^\prime Q = I$ gives
+
+$$ Q^\prime J_d x_d + R x_s = 0. $$
+
+The resulting system can be solved recursively:
+first $x_s$ from the $s$ rows where $R$ is non-zero, then $x_d$.
+Removing these $s$ equations and $s$ static columns yields the reduced system suitable for the generalized eigenvalue computation.
+
+## Splitting the Matrix
+
+After lag/lead expansion and static elimination, the remaining Jacobian columns are partitioned by time index:
+$J_1$ collects columns containing variables in $t$, while $J_2$ collects all $t+1$ variables.
+The generalized eigenvalues of the pair $(-J_1, J_2)$ are then computed using the R-package `geigen`.

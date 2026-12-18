@@ -1,0 +1,68 @@
+@import url("callout.css");
+
+/* dark mode?? */
+
+
+/* gray font size in black citation snippet */
+/*
+pre {
+  color:#aaaaaa
+}
+*/
+
+/* 'repair' recent bootstrap/pkgdown update that resulted in black border
+   around dropdown button in navigation bar */
+.nav-item .nav-link {
+    border-style: none;
+    background-color: transparent;
+}
+
+/* Navbar background */
+/*
+.navbar {
+  background-color: #0057b8 !important;
+}
+*/
+
+/* Custom focus ring for navbar toggler (thinner, white/grayish) */
+.navbar-toggler:focus {
+    box-shadow: 0 0 0 0.125rem rgba(150,150,150,0.5);
+}
+
+.navbar.bg-light {
+    background-image: linear-gradient(#35a0b1, #216A7E 35%, #0c334b);
+    filter: none;
+    border: 1px solid #0c334b;
+}
+
+.navbar-nav {
+  --bs-nav-link-color: #aaaaaa;
+  --bs-nav-link-hover-color: #ffffff;
+  --bs-navbar-active-color: #ffffff;
+}
+
+.navbar.bg-light .navbar-brand:hover, .navbar.navbar-default .navbar-brand:hover {
+    color: #ffffff;
+}
+
+.navbar.bg-light .navbar-brand, .navbar.navbar-default .navbar-brand {
+    color: #aaaaaa;
+}
+
+.text-muted {
+    /* --bs-text-opacity: 1; */
+    color: #aaaaaa !important;
+}
+
+/* Section headings on all pkgdown pages: space above, rule below the h2 (sidebar excluded) */
+main h2 {
+  margin-top: 1.0em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid #dee2e6;
+}
+main .page-header + h2,
+main .page-header + .section > h2:first-child,
+main > .section.level2:first-of-type > h2,
+main > .section.level1 > .section.level2:first-of-type > h2 {
+  margin-top: 1em;
+}

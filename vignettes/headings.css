@@ -1,0 +1,7 @@
+/* Section headings for the packaged vignettes: space above, rule below top-level sections.
+   pkgdown has its own version in pkgdown/extra.css (there Rmd "#" becomes h2, here it stays h1). */
+h1:not(.title) {
+  margin-top: 1.0em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid #dee2e6;
+}

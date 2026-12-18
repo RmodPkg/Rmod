@@ -1,0 +1,79 @@
+---
+title: "The Calibration System Partioning Algorithm (CSPA)"
+
+#date: February 1, 2023
+date: "`r format(Sys.time(), '%B %d %Y')`"
+
+# Use letters for affiliations
+author:
+  - name: Philip Schuster
+    affiliation: a
+
+address:
+  - code: a
+    address: <philschus.dev@gmail.com>
+
+# For footer text
+lead_author_surname: Schuster
+
+abstract:
+  This vignette explains how the calibration system partioning algorithm (CSPA) works at it core to allow for more robust model calibration.
+
+# Optional: One or more keywords
+keywords:
+  - Rmod
+  - Calibration Partitioning
+  - Strongly Connected Components
+  - Assignment Problem
+  - Hungarian Algorithm
+  
+output:
+  #pdf_document:
+  #  pandoc_args: --shift-heading-level-by=-1 # for pdf_document also uncomment this line
+  #  highlight: arrow
+  #beamer_presentation: default
+  #rmarkdown::html_vignette:
+  #ioslides_presentation: default
+  #ioslides_presentation: default
+  #pinp::pinp:
+  #  pandoc_args: --shift-heading-level-by=-1 # for pdf_document also uncomment this line
+  pinp::pinp:
+    collapse: true
+    extra_dependencies: ["float"]
+
+# Customize footer, eg by referencing the vignette
+footer_contents: "Rmod Vignette"
+
+# Omit \pnasbreak at end
+skip_final_break: true
+
+# Font size of the document, values of 9pt (default), 10pt, 11pt and 12pt
+fontsize: 9pt
+
+numbersections: true
+
+# Optional: Force one-column layout, default is two-column
+one_column: true
+
+# Optional: Enables lineo mode, but only if one_column mode is also true
+#lineno: true
+
+vignette: >
+  %\VignetteIndexEntry{Rmod-Calib-Part}
+  %\VignetteKeywords{Rmod, Calibration Partitioning, Strongly Connected Components, Assignment Problem, Hungarian Algorithm}
+  %\VignettePackage{Rmod}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+
+```{r, echo = FALSE, eval = TRUE}
+
+is.htmlout = FALSE
+knitr::opts_knit$set(root.dir = here::here("vignettes/articles"))
+options(width = 95)
+
+```
+
+```{r, child='web_calib_part.Rmd'}
+```

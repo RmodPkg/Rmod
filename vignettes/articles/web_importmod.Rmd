@@ -1,0 +1,139 @@
+---
+title: "How to Import Models from Dynare"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+```{r, results = 'asis', echo = FALSE}
+if (knitr::is_html_output()) {
+  cat('<div style="text-align: right;">',
+    '[📄 Download this article as PDF](../pdfs/web_importmod_pdf.pdf){.btn .btn-sm .btn-outline-primary}',
+    '</div>',
+    sep = '\n')
+}
+```
+
+Rmod has basic support for importing model files from and exporting them to Dynare. Typically some manual steps will remain to be done before we can replicate a Dynare simulation.
+This vignette showcases the whole process using a concrete step-by-step example.
+Let us assume we want to replicate parts of Ghironi and Melitz (2005), "International trade and macroeconomic dynamics with heterogeneous firms", Quarterly Journal of Economics, 120(3), 865-915.
+There is a Dynare implementation by Gatt, Pfeifer, and Radke available [here](https://github.com/JohannesPfeifer/DSGE_mod/tree/master/Ghironi_Melitz_2005).
+Their Dynare file calls `stoch_simul(order=1,...)` which uses a first-order perturbation method to compute linear approximations of the policy and transition functions of the model around the steady state.
+Rmod uses a perfect foresight solver which computes exact non-linear transition paths but approximates the solution to the model by applying certainty equivalence.
+That means that future shocks affect agents' decisions only through their expected values, not their variances.^[The same is actually true for the first-order perturbation method. Certainty equivalence only breaks with higher order approximations.]
+We can expect both solutions to be very similar in our case.
+
+# Importing into Rmod
+
+The first step is to run the `importmod` function on the downloaded Dynare model file.
+
+```{r, eval = FALSE}
+importmod("Ghironi_Melitz_2005.mod")
+
+```
+
+This returns no errors or warnings.
+Next, we inspect the generated `Ghironi_Melitz_2005.Rmod` file and notice that we are missing
+calibration values for two parameters, `fx` and `fx_`.
+The parameters are defined in the accompanying steady-state MATLAB file `Ghironi_Melitz_2005_steadystate.m` and we adapt our `calib` block accordingly:
+
+```{rmod, eval = FALSE}
+calib:
+
+# ...
+  fx  =   fx_share*(1-betaa*(1-delta))/(betaa*(1-delta))*fe
+  fx_ =   fx_share*(1-betaa*(1-delta))/(betaa*(1-delta))*fe_
+# ...
+
+```
+
+It is quite common when using Dynare to write a separate, manually written MATLAB script that solves for the steady state,
+because initial starting guesses must be sufficiently close to the true solution for Dynare's internal steady state finder to work.
+In Rmod, we try to do without a separate calculation file. But we learn from `Ghironi_Melitz_2005_steadystate.m` that `Z0`, `Z_0`, `Q0`, and `Qtilde0` are all normalized to 1,
+which we can safely add as starting guesses to our model file:
+
+```{rmod, eval = FALSE}
+startguess:
+
+  Z0          = 1 # normalization used in the paper
+  Z_0         = 1 # normalization used in the paper
+  Q0          = 1 # normalization used in the paper
+  Qtilde0     = 1 # normalization used in the paper
+
+```
+
+# Compilation and Calibration
+
+We are now ready to try and compile the Rmod file:
+
+```{r, eval = FALSE}
+compileRmod("Ghironi_Melitz_2005.Rmod")
+## ...
+## ! Error[grammar]: The following name is blocked: gamma
+## x Compilation aborted!
+
+```
+The original file used `gamma` as a parameter name which is an already used name in R and therefore blocked in Rmod.
+We simply rename all occurrences to `gam` and try again. Oops, another error.
+Rmod tells us that `C` is also a blocked name and we rename it everywhere to `Cons` (and `C_` to `Cons_` just for consistency).
+Now Rmod compiles our model file without complaints.
+The calibration system was partitioned into 12 subsystems.
+Let us see if calibration works:
+
+```{r, eval = FALSE}
+calib()
+
+```
+
+The calibration is found successfully and the Blanchard-Kahn conditions are satisfied.
+
+# Replicating the Impulse Response Figures
+
+The original Dynare file simulates a shock of one standard deviation to aggregate productivity in the domestic country (`eps_Z`).
+The variance is set to 0.0001. It then plots the percent deviations from steady state for the 25 years following the shock.
+We replicate this using the following in our `run` block:
+
+```{rmod, eval = FALSE}
+run:
+
+  calib()
+
+  eps_Z[1] = sqrt(0.0001)
+
+  dynsolve()
+
+  # %-deviation plot from steady state, divide time by 4 to convert quarters to years
+  myplot = function(varnames, cols = NA) {
+    if (!is.na(cols)) par(mfrow = c(ceiling(length(varnames) / cols), cols))
+    for (varname in varnames) {
+      plot(0:tend / 4,
+      c(0, get(varname)/get(paste0(varname, 0)) - 1) * 100,
+      xlim = c(0, 25), xaxs = "i", type = "l", col = "#2CA198",
+      xlab = "Years", 
+      ylab = "% deviation from ss",
+      main = varname)
+      abline(h = 0, col = "black")
+    }
+    if (!is.na(cols)) par(mfrow = c(1, 1)) # reset
+  }
+
+  myplot(c("Cons", "Cons_", "Ne", "Nd", "zx", "Nx", "Ne_", "Nd_",
+           "zx_", "Nx_", "TOL", "Qtilde", "Q", "Z"), cols = 3)
+
+```
+
+The plots replicate the Dynare results:
+
+```{r, echo=FALSE, fig.cap=paste0("Impulse responses for a domestic productivity shock (", if (knitr::is_latex_output()) "\\texttt{eps\\_Z})" else "`eps_Z`)"), out.width = if (knitr::is_latex_output()) "80%" else "100%", fig.pos = "H"}
+if (knitr::is_latex_output()) {
+  img_file = file.path("..", "..", "vignettes", "articles", "img", "Ghironi_Melitz_2005.pdf")
+} else {
+  img_file = file.path("img", "Ghironi_Melitz_2005.png")
+}
+
+knitr::include_graphics(img_file)
+```

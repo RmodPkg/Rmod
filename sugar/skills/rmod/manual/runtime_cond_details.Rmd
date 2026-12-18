@@ -1,0 +1,241 @@
+Rmod allows for run-time conditional branching.
+This means that we can have if/else clauses in model or calibration statements that are evaluated when running a model.
+In contrast, the pre-processor (see `vignette("preproc", package = "Rmod")`) also allows for `@IF`/`@ELSE` control flow, but it does so at compile time.
+This can be useful for generating different model versions, for example a closed economy and an open economy version, from the same model file.
+However, run-time conditional branching means that if/else clauses are directly 'baked' into a model and there is no need for recompiling.
+There are different use cases for this feature and a few are discussed below.
+The important restriction is that the if/else clause has to be used inside a statement ('conditional expression', similar to a 'ternary expression' in other languages):
+
+```{r, eval = FALSE}
+# valid:
+x = if (is.finite(a)) a else 0
+
+# not valid:
+if (is.finite(a)) {
+  x = a
+} else {
+  x = 0
+}
+
+```
+
+# Generalization to Include Limiting Cases
+
+A typical example is the CRRA (constant relative risk aversion) utility function in economics,
+which collapses to a simple log function in case of the coefficient of relative risk aversion `sigC` being equal to 1.
+One has to make the explicit case distinction^[One cannot simply plug in `sigC = 1` as both the numerator and the denominator are 0 in that case.], which can naturally be done in Rmod as follows^[Do not forget to put brackets around the conditional expression if it is part of a bigger algebraic term.]:
+
+```{rmod, eval = FALSE}
+# ...
+
+func:
+    U = function(Cons) if (sigC == 1) log(Cons) else (Cons^(1 - 1/sigC) - 1)/(1 - 1/sigC)
+    U_C = partial(U, Cons)
+# ...
+
+```
+
+This is not restricted to user function declarations. We can use if/else directly in a model equation.
+For example, the depreciation of the capital stock can be modeled as a function of capacity utilization `o`:
+
+$$\delta_t = \delta^* + \delta_1(o_t - 1) + \delta_2(o_t - 1)^2$$
+
+The idea is that a firm can produce over capacity but this comes at the cost of higher depreciation.
+This nests the limiting case of constant depreciation if $\lim \delta_2 \rightarrow \infty$ which forces $o_t = 1,~\forall t$.
+
+In Rmod this limiting case can simply be included in the first-order condition for `o` where `pK` and `qTob` are the marginal product of capital and Tobin's q, respectively:
+
+```{rmod, eval = FALSE}
+
+model:
+
+# ...
+
+    o: o[tt] = if (is.finite(delta_2)) 1 + (pK[tt] * (1 + i[tt])/qTob[tt+1] - delta_1)/delta_2 else 1
+
+# ...
+
+```
+
+Run-time conditionals can in theory hamper run-time performance.
+In practice, the performance difference is typically too small to be noticeable though.
+
+However, if we deliberately want to shut down all but one conditional branch for performance or other reasons, we can define the corresponding parameter as `const`.
+For example, using `sigC|const = 0.5` (or equivalently `sigC|const: sigC = 0.5`) in the `calib` section of the first code snippet will eliminate the `log` branch directly at compile time.
+
+::: {.callout-warning}
+**Rmod respects 'constness' only when deciding which if-branches can be eliminated at compile time.**
+It will not check whether `sigC` is overwritten with a different value after compilation (e.g. in the `run` block) and will therefore allow it.
+:::
+
+# Swapping Exogenous and Endogenous Variables
+
+Run-time conditional capabilities can be leveraged to swap exogenous and endogenous variables without the need to recompile the whole model.
+Think for example about a government budget constraint that has to be enforced by automatically adjusting a government instrument.
+Assume we have government consumption `CG` which is financed by taxes on labor `tauW` and consumption `tauC`.
+
+```{rmod, eval = FALSE}
+tauW: tauW[tt] * Wagesum[tt] + tauC[tt] * Cons[tt] = CG[tt]
+
+```
+In the specification above `tauW` serves as the 'closing instrument'. It is the endogenous variable and `tauC` and `CG` are exogenous.
+But we would like to have the flexibility to easily switch between `tauW` and `tauC` as closing instruments,
+say by setting the parameter `budget` either to 1 or to 2.
+A solution to this problem would be the following specification.
+
+```{rmod, eval = FALSE}
+model:
+
+# ...
+
+    bb: tauW[tt] * Wagesum[tt] + tauC[tt] * Cons[tt] = CG[tt]
+
+    tauW: tauW[tt] = if (budget == 1) bb[tt] else tauWexo[tt]
+    tauC: tauC[tt] = if (budget == 2) bb[tt] else tauCexo[tt]
+
+```
+We create an auxiliary endogenous variable `bb`. `tauW` and `tauC` technically both become endogenous variables,
+but one is always falling back to the exogenous values given by `tauWexo` or `tauCexo` effectively making it exogenous.
+We could also use this construct to simulate unanticipated regime switches:
+
+```{rmod, eval = FALSE}
+
+calib:
+
+# ...
+    
+    budget = 1
+
+run:
+
+    calib() # with budget = 1
+
+    CG[] = CG0 * 1.01 # a permanent 1% shock to government consumption
+
+    dynsolve()
+
+    # we unexpectedly switch from tauW to tauC as closing instrument after 30 periods
+    budget = 2
+    dynsolve(starttime = 30)
+
+```
+
+If we want to make the regime switch an anticipated one, we have to define `budget` as being time-variant.
+
+```{rmod, eval = FALSE}
+
+model:
+
+# ...
+
+    tauW: tauW[tt] = if (budget[tt] == 1) bb[tt] else tauWexo[tt]
+    tauC: tauC[tt] = if (budget[tt] == 2) bb[tt] else tauCexo[tt]
+
+calib:
+
+    # ...
+    
+    budget0 = 1
+
+run:
+
+    calib()
+
+    CG[] = CG0 * 1.01 # a permanent 1% shock to government consumption
+    budget[30:tend] = 2
+
+    dynsolve()
+
+```
+
+# Conditioning on the Time Index Itself
+
+Sometimes it might be necessary to condition on the time index `tt` itself, for example, if the budget rule as a whole should be time dependent.
+The previous example could be rewritten as:
+
+```{rmod, eval = FALSE}
+
+model:
+
+# ...
+
+    budget: budget[tt] = if (tt < 30) 1 else 2
+    tauW: tauW[tt] = if (budget[tt] == 1) bb[tt] else tauWexo[tt]
+    tauC: tauC[tt] = if (budget[tt] == 2) bb[tt] else tauCexo[tt]
+
+calib:
+
+    # ...
+
+run:
+
+    calib()
+
+    CG[] = CG0 * 1.01 # a permanent 1% shock to government consumption
+
+    dynsolve()
+
+```
+
+This does not seem very impressive at first, as we are just re-expressing something we were already able to do before.
+But this opens the door to expressing much more complicated mechanisms. Imagine the following.
+There are two budget instruments: `tauC` and `CG`, but we also have a law of motion for the government debt level `DG`:
+
+$$DG_t = (1 + i_t)DG_{t-1} - PB_t, ~~~ PB_t = \tau^C_t C_t - CG_t$$
+
+We assume that `tauC` is automatically adjusted such that `DG` follows a given target path for the debt level `DG_target`, say at a constant level of `60`.
+This can be expressed very easily:
+
+```{rmod, eval = FALSE}
+
+model:
+
+    PB: PB[tt] = tauC[tt]*Cons[tt] - CG[tt]
+    DG: DG[tt] = (1 + i[tt])*DG[tt-1] - PB[tt]
+    tauC: DG[tt] = DG_target[tt]
+
+# ...
+
+calib:
+
+    DG_anchor = 60
+    DG_target0 = DG_anchor
+
+# ...
+
+```
+
+So far, so good. But now assume we want to adapt our model to allow for a phase of free-floating debt,
+where `tauC` does not automatically adjust to a shock in `CG`, from period 10 to period 30,
+followed by a consolidation phase until period 100.
+During consolidation, debt has to be linearly reduced back to the anchor value `60`.
+The challenge is that we do not know ex ante from which debt level consolidation will start in period 31 and we can therefore not specify an exogenous `DG_target` path.
+The solution is to make `DG_target` itself an endogenous variable with time-dependent regime switching.
+
+```{rmod, eval = FALSE}
+
+model:
+
+    PB: PB[tt] = tauC[tt]*Cons[tt] - CG[tt]
+    DG: DG[tt] = (1 + i[tt])*DG[tt-1] - PB[tt]
+    tauC: DG[tt] = DG_target[tt]
+
+    DG_target: DG_target[tt] = if (tt < 10) DG_anchor else 
+                               if (tt < 30) (1 + i[tt]) * DG_target[tt-1] - (tauC[tt-1]*Cons[tt] - CG[tt]) else
+                               if (tt < 100) DG_target[tt-1] + (DG_anchor - DG_target[tt-1])/(100 - tt) else 
+                               DG_anchor
+
+# ...
+
+calib:
+
+    DG_anchor = 60
+
+# ...
+
+```
+First, observe that we use `tauC[tt-1]` in the free-floating-debt part. This forces `tauC` to stay constant during that time.
+Second, the linear reduction in debt during the consolidation phase requires the computation of the yearly step size.
+However, we cannot use an expression such as `DG_target[30]` as in Rmod each endogenous variable has to be indexed relative to time index `tt`.
+But there is a way around this by computing the step size based on the distance between last period's debt and the anchor and dividing by the remaining periods of the consolidation phase.
+Rmod allows us to not only index with and condition on `tt`, but also to use `tt` in the calculations themselves which provides the missing puzzle piece to solve our problem.

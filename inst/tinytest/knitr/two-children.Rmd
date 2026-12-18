@@ -1,0 +1,15 @@
+---
+title: "Two children"
+output: pdf_document
+---
+
+Each child below contains an `{rmod}` chunk. knitr snapshots and restores
+`opts_knit` around *every* child, so the engine's "emit the preamble once"
+flag is rolled back between them and the fallback definitions are emitted
+twice. They must therefore be idempotent.
+
+```{r, child = "child-a.Rmd"}
+```
+
+```{r, child = "child-b.Rmd"}
+```

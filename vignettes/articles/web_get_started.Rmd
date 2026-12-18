@@ -1,0 +1,47 @@
+---
+title: "Get Started"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Get Started}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+```{r, results = 'asis', echo = FALSE}
+if (knitr::is_html_output()) {
+  cat('<div style="text-align: right;">',
+    '[📄 Download this article as PDF](../pdfs/web_get_started_pdf.pdf){.btn .btn-sm .btn-outline-primary}',
+    '</div>',
+    sep = '\n')
+}
+```
+
+```{r, child = system.file(file.path("manual", "variables.Rmd"), package = "Rmod")}
+```
+
+```{r, child = system.file(file.path("manual", "grammar.Rmd"), package = "Rmod")}
+```
+
+```{r, child = system.file(file.path("manual", "blocks_short.Rmd"), package = "Rmod")}
+```
+
+The vignette is available [here](web_blocks.html).
+
+```{r, child = system.file(file.path("manual", "simpleRmod.Rmd"), package = "Rmod")}
+```
+
+```{r, child = system.file(file.path("manual", "Rmodobj.Rmd"), package = "Rmod")}
+```
+
+```{r, child = system.file(file.path("manual", "output.Rmd"), package = "Rmod")}
+```
+
+```{r, child = system.file(file.path("manual", "reset.Rmd"), package = "Rmod")}
+```

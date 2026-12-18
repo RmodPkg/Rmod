@@ -1,0 +1,296 @@
+# Why Multi-Dimensional Variables?
+
+Many models have a cross-sectional structure: several production sectors, countries, household types or goods.
+Without native support for such structures, the usual workaround is to "abuse" the pre-processor: one creates separate variables `K1`, `K2`, ... via text substitution (e.g. `K@j` with `@j = 1, 2`), writes every aggregate as an explicit sum of these names, and keeps all of this consistent by hand when a sector is added.
+This works, but it blows up the model file, hides the structure of the model behind string manipulation and makes the equations hard to read.
+
+Rmod supports multi-dimensional variables natively:
+
+- Variables and parameters can be indexed, e.g. `K[j, tt]` or `delta[j]`, with dimensions declared in the `dim` block.
+- A single equation line, together with a loop control, stands for the whole cross-section of equations.
+- Reduce functions such as `sum_i()` aggregate over indices.
+- Macro functions such as `@CESd()` and `@CESf()` and the calibration system understand indices.
+- Changing the number of sectors mainly requires changing the `dim` block (and the corresponding parameter values).
+
+The pre-processor remains available, but it is no longer needed for the cross-sectional structure itself.
+
+# Syntax
+
+## Loop controls
+
+Model equations involving multi-dimensional variables can be written explicitly or via a loop control statement (`| ind = ...`):
+
+```{rmod, eval = FALSE}
+dim:
+
+  j = 1:5
+  k = 1:3
+
+model:
+
+  # mixture of explicit cross-section statement and loop control
+  x: x[1, tt] = rho_x[1] * x[1, tt-1] + eps_x[1, tt] + delta[tt]
+  x: x[j, tt] = rho_x[j] * x[j, tt-1] + eps_x[j, tt] | j = 2:5
+
+  # omitted loop control automatically uses full dimension (j = 1:5)
+  y: y[j, tt] = rho_y[j] * y[j, tt-1] + eps_y[j, tt]
+
+  # multiple dimensions
+  z: z[j, k, tt] = rho_z[j] * z[j, k, tt-1] + eps_z[j, k, tt] | j = 1:5 | k = 1:3
+
+  # multiple dimensions with omitted loop control
+  w: w[j, k, tt] = rho_w[j] * w[j, k, tt-1] + eps_w[j, k, tt]
+
+
+```
+
+::: {.callout-warning}
+**Be careful when using attributes with multi-dimensional variables.**
+A multi-dimensional variable is treated as predetermined if at least one of the variable declarations contained the attribute `predet`.
+`bounds` and `slack` can currently only be uniformly applied to all dimensions of a multi-dimensional variable.
+The `slack` equation must have the same dimensions as the bounded variable.
+:::
+
+## Reduce functions
+
+Reduce functions aggregate over one or more indices of multi-dimensional variables.
+They are expanded at compile time into plain arithmetic, e.g. `sum_i(X[k, tt], k = 1:3)` becomes `(X[1, tt] + X[2, tt] + X[3, tt])`.
+
+| Function | Expands to | Example | Result |
+|---|---|---|---|
+| `sum_i(body, ...)` | sum over all index combinations | `sum_i(X[k, tt], k = 1:2)` | `(X[1, tt] + X[2, tt])` |
+| `prod_i(body, ...)` | product over all index combinations | `prod_i(a[k] + b[k], k = 1:2)` | `((a[1] + b[1]) * (a[2] + b[2]))` |
+| `mean_i(body, ...)` | arithmetic mean over all index combinations | `mean_i(X[k, tt], k = 1:2)` | `((X[1, tt] + X[2, tt]) / 2)` |
+| `count_i(...)` | number of index combinations (no body) | `count_i(j = 1:3, k = 1:2)` | `6` |
+
+The first argument of `sum_i()`, `prod_i()` and `mean_i()` is the body (the expression to aggregate); all further arguments are indices. `count_i()` only takes indices.
+An index can be given with an explicit range (`k = 1:3` or `k = c(1, 3, 5)`) or without a range (`k`), in which case the full dimension from the `dim` block is used.
+Explicit ranges must be vectors of integers that can be evaluated at compile time, i.e. they must not depend on other indices or parameters.
+Any number of indices can be used and both forms can be mixed:
+
+```{rmod, eval = FALSE}
+dim:
+
+  j = 1:3
+  k = 1:2
+
+model:
+
+  # sum over k, the omitted loop control for j is inserted as usual (j = 1:3)
+  S: S[j, tt] = sum_i(X[j, k, tt], k)
+
+  # aggregate over both dimensions
+  A: A[tt] = sum_i(X[j, k, tt]^sig[k], j, k = 1:2)
+  Avg: Avg[tt] = mean_i(S[j, tt], j)
+
+  # geometric mean
+  G: G[tt] = prod_i(S[j, tt], j)^(1/count_i(j))
+
+  # shares: an index bound by a reduce function is independent of an index of the same name outside
+  sh: sh[j, tt] = S[j, tt] / sum_i(S[j, tt], j)
+
+  # finite sums over leads (the index value can be used in expressions)
+  PV: PV[tt] = sum_i(beta^s * D[tt + s], s = 0:4)
+
+  # nested reduce functions (inner ranges may depend on the indices of outer reduce functions)
+  Tri: Tri[tt] = sum_i(sum_i(K[j, k, tt], k = 1:j), j = 1:2)
+
+```
+
+Indices aggregated by a reduce function are not considered when loop controls are omitted, e.g. above `j` is not inserted as a loop control for `A[tt]`.
+Nested reduce functions must use distinct indices and the time index `tt` cannot be aggregated.
+If an index does not occur in the body (e.g. `sum_i(alpha, j)`), the body is repeated anyway (here `alpha + alpha + alpha`) and an info message is shown.
+Reduce functions can be used in the `model`, `calib`, and `startguess` blocks, but not in the `func` block.
+
+# Example: A Multi-Sector Blanchard-Yaari Model
+
+The packaged example `blanchard_multisector.Rmod` puts the concepts above to work.
+Like all packaged examples it can be compiled by calling
+
+```{r, eval = FALSE}
+compileRmod("blanchard_multisector.Rmod")
+```
+
+## Model structure
+
+The model is a small open economy with finitely-lived households (Blanchard-Yaari) and capital adjustment costs.
+Production has an input-output structure with two sectors, `j = 1:2`:
+
+- Each sector produces a final good `Z[j]` as a CES combination of a value-added good `Y[j]` and an intermediate-input bundle `Q[j]`.
+- Value added is Cobb-Douglas in capital `K[j]` and labor `L[j]`. Labor supply `LS` is a CES aggregate of the sector-specific labor `L[j]`.
+- The intermediate-input bundle `Q[j]` is a CES aggregate of the final goods `Qi[i, j]` from all sectors `i` used by sector `j`. The index `i` thus denotes the *supplying* sector and `j` the *using* sector.
+- Households and investors split their demand for final goods across sectors using CES preferences (`Consi[i]` and `Iti[i]`).
+- Goods prices and wages are normalized to one in the calibration.
+
+The `dim` block declares the dimensions. Both `j` and `i` run over the same sectors, but keeping two names lets us distinguish the two roles in the input-output table.
+
+```{rmod, eval = FALSE}
+dim:
+
+  tt = 1:500
+  j  = 1:2
+  i  = 1:2
+```
+
+## Loop control
+
+Most equations of the `model` block are written once for a generic sector.
+When no loop control is given, Rmod loops over the full dimension of all indices which appear on the left-hand side of the equation:
+
+```{rmod, eval = FALSE}
+  # wL[1, tt], wL[2, tt], K[1, tt+1], K[2, tt+1], ... are created automatically
+  wL: wL[j,tt]        = pY[j,tt]*Y_L[j,tt]
+  K|predet: K[j,tt+1] = (1-delta[j])*K[j,tt] + Inv[j,tt]
+  Inv: qTob[j,tt+1]   = pIt[tt]*(1+r[tt])*(1+J_I[j,tt])
+```
+
+Variables can have more than one dimension.
+The intermediate-goods price `pQi[i, j, tt]` is declared by a single line which expands to four equations:
+
+```{rmod, eval = FALSE}
+  pQi: pQi[i,j,tt] = pZ[i,tt]
+```
+
+Note that the indexed parameters, such as `delta[j]`, enter the equations in exactly the same way as variables.
+The pre-processor is only used for something where it is really the right tool: the line `J@x@s = J@x(K@s, Inv@s, delta[j])` in the `preproc` block generates the adjustment cost function with its partial derivatives in the three notations needed by the model, `J[j,tt]`, `J_K[j,tt]`, ..., and has nothing to do with the cross-sectional structure.
+
+## Reduce functions
+
+Aggregates in the model are written with `sum_i()`.
+Here the sum runs over the index `j`, whereas the left-hand side of the equation is a scalar time series.
+
+```{rmod, eval = FALSE}
+  V:   V[tt]   = sum_i(Vi[j,tt], j)
+  TB:  TB[tt]  = sum_i(pZ[j,tt]*TBg[j,tt], j)
+  It:  It[tt]  = sum_i(Inv[j,tt] + J[j,tt], j)
+  GVA: GVA[tt] = sum_i(pY[j,tt]*Y[j,tt], j)
+```
+
+Reduce functions are also used inside of equations that are themselves looped.
+In the market clearing condition of the final goods markets, the equation is written for every supplying sector `i` (inserted automatically), and the demand from the using sectors is summed over `j`:
+
+```{rmod, eval = FALSE}
+  pZ: Z[i,tt]  = Consi[i,tt] + Iti[i,tt] + sum_i(Qi[i,j,tt], j) + TBg[i,tt]
+```
+
+Because `j` is bound by `sum_i()`, it is not part of the automatic loop control of this equation.
+
+## CES macro functions
+
+Writing out CES demand functions and price indices for every sector and every input would be tedious and error-prone.
+The macro functions `@CESd()` (demand split) and `@CESf()` (production function) take care of this, and they understand indices via the options `ind` and `ind_aggr`.
+
+The sector-specific labor supply is a CES aggregate over `L[j]`:
+
+```{rmod, eval = FALSE}
+  @CESd(LS, L, sharename = a, pricename = w, ind = j)
+```
+
+With only two variable arguments and the option `ind`, the aggregator `LS` is a CES function of `L[1]`, `L[2]`, ...
+The macro creates the demand functions for `L[j, tt]` and the price index `wLS[tt]`. We can inspect the result with `macrofunc_parse()`:
+
+```{r, echo = TRUE, eval = TRUE}
+macrofunc_parse("@CESd(LS, L, sharename = a, pricename = w, ind = j)")
+```
+
+The intermediate goods bundle is an example in which the aggregator itself carries an index (`Q[j]`) and the inputs carry two (`Qi[i, j]`).
+This is expressed with `ind_aggr`, which names the indices of the aggregator (a subset of `ind`):
+
+```{rmod, eval = FALSE}
+  @CESd(Q, Qi, sharename = a, ind = i, j, ind_aggr = j, nestCD = F)
+```
+
+```{r, echo = TRUE, eval = TRUE}
+macrofunc_parse("@CESd(Q, Qi, sharename = a, ind = i, j, ind_aggr = j, nestCD = F)")
+```
+
+The price index is internally written with a reduce function over `i`, the only index which is not part of the aggregator.
+
+The same logic applies in the `func` block for production functions.
+The second `ind` argument creates templates for the function and its partial derivatives (`Y_K`, `Y_L`, `Z_Y`, `Z_Q`, ...) for both index names `j` and `i`:
+
+```{rmod, eval = FALSE}
+func:
+
+  @CDf(Y, K, L, sharename = alpha, scale = TFP, ind = j, ind = i)
+  @CESf(Z, Y, Q, sharename = z, ind = j, ind = i)
+```
+
+`@CDf()` is the Cobb-Douglas special case of `@CESf()`.
+See the pre-processor article for all arguments of the macro functions.
+
+## Calibration
+
+The `calib` block works with the same index notation.
+Indexed values can be declared one by one, or for all elements at once using an expression and an (implicit) loop control:
+
+```{rmod, eval = FALSE}
+calib:
+
+  GVA_total := 100                   # intermediate term, not a parameter
+  GVA_share[1] = 0.4
+  GVA_share[2] = 0.6
+
+  Y_target[j] = GVA_total * GVA_share[j]
+
+  incshareK[1] = 0.3
+  incshareK[2] = 0.4
+  incshareL[j] = 1 - incshareK[j]
+
+  K_target[j] = Y_target[j] * incshareK[j] / pK0[j]
+  L_target[j] = Y_target[j] * incshareL[j] / w_target
+```
+
+The macro functions `@CDf_calib()`, `@CESf_calib()` and `@CESd_calib()` generate the matching calibration equations, i.e. they back out the share parameters (`alphaK[j]`, `alphaL[j]`, `zY[j]`, `zQ[j]`, `aConsi[i]`, ...) and the scale parameters (`TFP[j]`) from the targets:
+
+```{rmod, eval = FALSE}
+  @CDf_calib(Y, K, L, sharename = alpha, scale = TFP, ind = j)
+  @CESf_calib(Z, Y, Q, sharename = z, ind = j, ind = i)
+  @CESd_calib(Cons, Consi, sharename = a, ind = i)
+```
+
+Implicit declarations also work for single elements of indexed variables, or for all elements via a loop control.
+In the example, the steady state of the scale parameter `TFP_ss` is determined by requiring value added to hit its target in every sector, and the labor share parameters `aL[j]` are determined by the wage target:
+
+```{rmod, eval = FALSE}
+  TFP_ss: pY0[j]*Y0[j] = Y_target[j]
+  aL: wL0[j] = w_target
+```
+
+## Deferred calibration of values
+
+Sometimes the value of a parameter is not known when writing the `calib` block, or it is more convenient to provide it from R code.
+In the example, the intermediate input shares `aQi[i, j]` form a matrix (an input-output table) which is simply declared as *promised*:
+
+```{rmod, eval = FALSE}
+calib:
+
+  aQi[i,j] # promised, setting values is deferred
+```
+
+The values are then provided in the `run` block before calling `calib()`:
+
+```{rmod, eval = FALSE}
+run:
+
+  aQi = matrix(c(0.6,0.4,0.3,0.7), 2, 2)
+
+  calib()
+```
+
+Here the value of a multi-dimensional parameter is assigned using an ordinary R matrix, with the dimension order `[i, j]`.
+This makes it easy to read the input-output table from a file or to vary it in a loop without recompiling the model.
+
+## Running the model
+
+After `calib()` has solved for the initial steady state and the parameters, a shock can be set for a single element of a multi-dimensional exogenous variable.
+Here we increase the price of the final good of sector 1 in the first period, and solve the model:
+
+```{rmod, eval = FALSE}
+run:
+
+  eP[1,1] = 0.01
+  dynsolve()
+```
+
+Elements of multi-dimensional variables are accessed in the Rmod object in the same way as in the model: `L[1,]` is the time series of labor in sector 1, and `wL[2,]` is that of the wage in sector 2.

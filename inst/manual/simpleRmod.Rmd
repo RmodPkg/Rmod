@@ -1,0 +1,57 @@
+# What Does a Simple Rmod Model File Look Like?
+
+```{rmod, eval = FALSE}
+### This is a simple Ramsey model
+model:
+  Cons:      Cons[tt+1]/Cons[tt] = betta*(1 + alpha*K[tt+1]^(alpha-1) - delta)
+  K|predet:  K[tt+1] = (1-delta)*K[tt] + K[tt]^alpha - Cons[tt]
+
+calib:
+  betta = 0.99
+  alpha = 1.0/3.0
+  delta = 0.025
+
+```
+
+The attribute `predet` indicates that variable `K` is predetermined. That means `K[tt]` is already known in `tt`, while all non-predetermined endogenous variables, such as `Cons[tt]`, are set in `tt`. Alternatively, the model block could be written as
+`K: K[tt] = (1-delta) * K[tt-1] + K[tt-1]^alpha - Cons[tt];` (and also using `K[tt]` instead of `K[tt+1]` in the `Cons`-equation).
+
+In the `calib` block all parameters are set. `Rmod` supports different ways of specifying parameters. Directly (`delta = 0.025`), externally (just `delta` and then e.g. specified in the `run` block) or indirectly (`delta: 1 - Cons0/(K0^alpha) = 0.2` e.g. set `delta` such that the investment to output ratio is `0.2`). During calibration (`calib()`) this is then automatically added as an additional equation.
+
+Starting guesses are initial values for variables that need to be found in the `calib()` routine. They are optional. If some (or all) variables are omitted, the naive starting guess `0.5` is used as a fall-back. Not providing a starting guess can be problematic for example if the variable in question has the interpretation of a share or a rate.
+
+# How to Run a Model Generated with Rmod?
+
+There are two main options:
+
+1. Rmod can automatically generate a model-specific R-package (and if desired automatically install it) or
+2. Rmod generates data and routines for running the model that are directly loaded into memory after compilation (`compileRmod(..., run = TRUE)`)
+
+In both cases, one can add a `run` block to an Rmod file. In case 1, the code
+in the `run` block is copied to a generated `run.R` file. In case 2, this code
+is automatically run after compilation.
+
+A `run` block consists of regular R-code. For the example above a simple `run` block could look as follows:
+
+```{rmod, eval = FALSE}
+run:
+
+  # calibration
+  calib()
+
+  # some shock
+  K[1]  = K0*0.95
+
+  # transition path
+  dynsolve(verbose = "full")
+
+```
+
+`calib()` finds the calibration values of the model.
+`Rmod` treats calibration differently from computing a steady state.
+One can think of `K0` as the value of `K` in period 0.
+After `calib()` finds the calibration values, it fills all time-dependent variables with these values.
+The model now rests in the initial steady state.
+Then one or several shocks are entered, e.g. a destruction of 5% of the capital stock `K[1] = K0*0.95`.
+Calling `dynsolve()` first computes the final steady state (`tt = tend`) and then solves for the transition.
+Alternatively, one could compute a steady state manually using `ss(tt = ...)`, which will compute the steady state using all exogenous variables at time `tt` and write the corresponding steady state values of the endogenous variables also for time index `tt`.

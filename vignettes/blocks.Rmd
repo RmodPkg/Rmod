@@ -1,0 +1,22 @@
+---
+title: "The Rmod Blocks in Detail"
+output:
+  rmarkdown::html_vignette:
+    css: [callout.css, headings.css]
+vignette: >
+  %\VignetteIndexEntry{The Rmod Blocks in Detail}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+library(Rmod)
+```
+
+```{r, child = system.file(file.path("manual", "blocks_details.Rmd"), package = "Rmod")}
+```
+

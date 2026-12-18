@@ -1,0 +1,81 @@
+---
+title: "How to Import Models from Dynare?"
+
+#date: February 1, 2023
+date: "`r format(Sys.time(), '%B %d %Y')`"
+
+# Use letters for affiliations
+author:
+  - name: Philip Schuster
+    affiliation: a
+
+address:
+  - code: a
+    address: <philschus.dev@gmail.com>
+
+# For footer text
+lead_author_surname: Schuster
+
+abstract:
+  This vignette shows how to import a model file from Dynare to Rmod and which manual adjustments might be needed to make the model run using a concrete example.
+
+# Optional: One or more keywords
+keywords:
+  - Rmod
+  - Dynare
+  - import
+
+output:
+  #pdf_document:
+  #  pandoc_args: --shift-heading-level-by=-1 # for pdf_document also uncomment this line
+  #  highlight: arrow
+  #beamer_presentation: default
+  #rmarkdown::html_vignette:
+  #ioslides_presentation: default
+  #ioslides_presentation: default
+  #pinp::pinp:
+  #  pandoc_args: --shift-heading-level-by=-1 # for pdf_document also uncomment this line
+  pinp::pinp:
+    collapse: true
+    extra_dependencies: ["float"]
+
+# Customize footer, eg by referencing the vignette
+footer_contents: "Rmod Vignette"
+
+# Omit \pnasbreak at end
+skip_final_break: true
+
+# Font size of the document, values of 9pt (default), 10pt, 11pt and 12pt
+fontsize: 9pt
+
+numbersections: true
+
+# Optional: Force one-column layout, default is two-column
+one_column: true
+
+# Optional: Enables lineo mode, but only if one_column mode is also true
+#lineno: true
+
+# To break lines even when R is not able to
+header-includes:
+  - \usepackage{fvextra}
+  - \DefineVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere}
+
+vignette: >
+  %\VignetteIndexEntry{Rmod-importmod}
+  %\VignetteKeywords{Rmod, Dynare, importmod}
+  %\VignettePackage{Rmod}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+
+```{r, echo = FALSE, eval = TRUE}
+
+is.htmlout = FALSE
+knitr::opts_knit$set(root.dir = here::here("vignettes/articles"))
+
+```
+
+```{r, child='web_importmod.Rmd'}
+```

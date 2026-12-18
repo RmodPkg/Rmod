@@ -1,0 +1,34 @@
+Name: Run Rmod
+Description: Compiles and runs an Rmod file.
+Binding: rs_addin0_run
+Interactive: true
+
+Name: Run Rmod with C++
+Description: Compiles an Rmod file to C++ and runs it.
+Binding: rs_addin1_runcpp
+Interactive: true
+
+Name: Load Rmod
+Description: Compiles an Rmod file without running.
+Binding: rs_addin2_load
+Interactive: true
+
+Name: Load Rmod with C++
+Description: Compiles an Rmod file to C++ without running.
+Binding: rs_addin3_loadcpp
+Interactive: true
+
+Name: Compile Rmod to script
+Description: Compiles an Rmod file to R-scripts.
+Binding: rs_addin4_write
+Interactive: true
+
+Name: Compile Rmod to C++ package
+Description: Compiles an Rmod file to an Rcpp-project.
+Binding: rs_addin5_writecpp
+Interactive: true
+
+Name: Pre-process Rmod
+Description: Pre-processes Rmod file.
+Binding: rs_addin6_preproc
+Interactive: true

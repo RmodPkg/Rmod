@@ -1,0 +1,38 @@
+---
+title: "Get Started"
+output:
+  rmarkdown::html_vignette:
+    css: [callout.css, headings.css]
+vignette: >
+  %\VignetteIndexEntry{Get Started}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+```{r, child = system.file(file.path("manual", "variables.Rmd"), package = "Rmod")}
+```
+
+```{r, child = system.file(file.path("manual", "grammar.Rmd"), package = "Rmod")}
+```
+
+```{r, child = system.file(file.path("manual", "blocks_short.Rmd"), package = "Rmod")}
+```
+
+```{r, child = system.file(file.path("manual", "simpleRmod.Rmd"), package = "Rmod")}
+```
+
+```{r, child = system.file(file.path("manual", "Rmodobj.Rmd"), package = "Rmod")}
+```
+
+```{r, child = system.file(file.path("manual", "output.Rmd"), package = "Rmod")}
+```
+
+```{r, child = system.file(file.path("manual", "reset.Rmd"), package = "Rmod")}
+```

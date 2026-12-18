@@ -1,0 +1,112 @@
+name: macOS-OpenMP-check
+
+on:
+  workflow_dispatch: # manual trigger only
+  push:
+    tags: ['**']     # any pushed tag
+
+jobs:
+  macos-openmp:
+    name: macOS, libomp = ${{ matrix.libomp }}
+    runs-on: macos-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - libomp: none
+            expect_omp: false
+          - libomp: brew
+            expect_omp: true
+          - libomp: rproject
+            expect_omp: true
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      RMOD_RCPP_SHOWOUTPUT: "TRUE"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          http-user-agent: '2'
+
+      - name: Install dependencies
+        uses: r-lib/actions/setup-r-dependencies@v2
+
+      - name: Install Rmod
+        run: R CMD INSTALL .
+
+      - name: Install libomp (Homebrew) and configure ~/.R/Makevars
+        if: matrix.libomp == 'brew'
+        run: |
+          brew install libomp
+          LIBOMP="$(brew --prefix libomp)"
+          mkdir -p ~/.R
+          {
+            echo "SHLIB_OPENMP_CFLAGS = -Xclang -fopenmp"
+            echo "SHLIB_OPENMP_CXXFLAGS = -Xclang -fopenmp"
+            echo "CPPFLAGS += -I${LIBOMP}/include"
+            echo "LDFLAGS += -L${LIBOMP}/lib -lomp"
+          } > ~/.R/Makevars
+
+      - name: Install libomp (mac.r-project.org) and configure ~/.R/Makevars
+        if: matrix.libomp == 'rproject'
+        run: |
+          CLANG_BUILD="$(clang --version | head -n 1 | sed -E 's/.*clang-([0-9]+).*/\1/')"
+          echo "Apple clang build: ${CLANG_BUILD}"
+          if [ "${CLANG_BUILD}" -ge 1700 ]; then OMP_VER=19.1.5
+          elif [ "${CLANG_BUILD}" -ge 1600 ]; then OMP_VER=17.0.6
+          elif [ "${CLANG_BUILD}" -ge 1500 ]; then OMP_VER=16.0.4
+          else echo "No matching libomp known for clang-${CLANG_BUILD}"; exit 1
+          fi
+          curl -fsSLO "https://mac.r-project.org/openmp/openmp-${OMP_VER}-darwin20-Release.tar.gz"
+          sudo tar fvxz "openmp-${OMP_VER}-darwin20-Release.tar.gz" -C /
+          mkdir -p ~/.R
+          {
+            echo "SHLIB_OPENMP_CFLAGS = -Xclang -fopenmp"
+            echo "SHLIB_OPENMP_CXXFLAGS = -Xclang -fopenmp"
+            echo "LDFLAGS += -L/usr/local/lib -lomp"
+          } > ~/.R/Makevars
+
+      - name: Diagnostics
+        run: |
+          clang --version
+          echo "--- ~/.R/Makevars ---"
+          cat ~/.R/Makevars || echo "(no ~/.R/Makevars)"
+          echo "--- SHLIB_OPENMP_CXXFLAGS ---"
+          grep "^SHLIB_OPENMP_CXXFLAGS" "$(R RHOME)/etc/Makeconf"
+          Rscript -e 'cat("effective:", Rmod:::getMakevar("SHLIB_OPENMP_CXXFLAGS"), "\n")'
+          echo "--- libomp candidates ---"
+          ls -l "$(R RHOME)/lib" | grep -i omp || true
+          ls -l /usr/local/lib | grep -i omp || true
+          ls -l "$(brew --prefix)/opt/libomp/lib" 2>/dev/null || true
+
+      - name: Run Hansen1985_ind_lab.Rmod with cpp = TRUE
+        run: |
+          Rscript -e '
+            f0 = system.file(package = "Rmod", "examples", "Hansen1985_ind_lab.Rmod")
+            txt = readLines(f0)
+            if (length(grep("periods = 115", txt, fixed = TRUE)) != 1) stop("expected exactly one line with periods = 115")
+            txt = sub("periods = 115", "periods = 10", txt, fixed = TRUE)
+            f = file.path(tempdir(), "Hansen1985_ind_lab.Rmod")
+            writeLines(txt, f)
+            Rmod::compileRmod(f, cpp = TRUE)
+            cat("\n--- OpenMP runtimes mapped into the R process ---\n")
+            system(paste("lsof -p", Sys.getpid(), "| grep -i omp || echo \"(no libomp mapped)\""))
+          ' 2>&1 | tee run.log
+
+      - name: Check OpenMP usage
+        run: |
+          if [ "${{ matrix.expect_omp }}" = "true" ]; then
+            grep -q "using 2 workers" run.log
+            if grep -q "OpenMP is not available" run.log; then echo "OpenMP unexpectedly unavailable"; exit 1; fi
+            grep -q "libomp.dylib" run.log
+          else
+            grep -q "OpenMP is not available" run.log
+            grep -q "using 1 worker" run.log
+          fi

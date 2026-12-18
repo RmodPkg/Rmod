@@ -1,0 +1,2 @@
+# ignore the following in pkgdown::build_site() // currently still a PR on Github, not part of release package yet
+AGENTS.md

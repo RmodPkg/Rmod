@@ -1,0 +1,377 @@
+---
+title: "Occasionally Binding Constraints"
+---
+
+```{r, include = FALSE}
+scale_factor = if (knitr::is_html_output()) 1 else 0.8
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width  = 8 * scale_factor,
+  fig.height = 5 * scale_factor,
+  fig.align  = "center"
+)
+library(Rmod)
+
+myplot = function() {
+  plot(0:tend, c(x10, x1), type = "l", col = "#2CA198",
+  xlab = "periods", ylab = "net position",
+  xlim = c(0, 20), ylim = c(-10, 10))
+  abline(h = 0)
+  lines(0:tend, c(x20, x2), col = "#657B83")
+  lines(0:tend, c(x30, x3), col = "#909900")
+  legend("bottomright", legend = c("x1", "x2", "x3"),
+  col = c("#2CA198", "#657B83", "#909900"), lty = 1)
+}
+```
+
+```{r, results = 'asis', echo = FALSE}
+if (knitr::is_html_output()) {
+  cat('<div style="text-align: right;">',
+    '[📄 Download this article as PDF](../pdfs/web_bounds_pdf.pdf){.btn .btn-sm .btn-outline-primary}',
+    '</div>',
+    sep = '\n')
+}
+```
+
+# Implementation in Rmod
+
+Rmod allows you to specify numerical bounds for every endogenous variable.
+They are passed as an additional argument during variable declaration using
+
+```{rmod, eval = FALSE}
+variable_name | bounds[lower_bound, upper_bound]: ...
+```
+
+for example `X | bounds[0, Inf]: ...`.
+If a Newton step tries to push `X` outside the defined interval, `X` is placed at its boundary and the condition for `X` is ignored.
+Sometimes it is necessary to relax a condition other than the one defined for the same variable.
+This can be expressed by using `X | bounds[0, Inf] | slack = Y: ...`.
+This means that if the constraint binds, the condition for `Y` is relaxed instead of the condition for `X`.
+Avoid linking predetermined and non-predetermined variables via the `slack` link.
+It is safest to avoid predetermined variables altogether in these types of problems.
+The boundary values always have to be numerical constants (also allowing `-Inf` and `Inf`).
+
+::: {.callout-note}
+By convention, Rmod assumes that the underlying problem is a **maximization** problem.
+A slack equation must be written such that a positive value means its associated variable wants to rise and a negative value means it wants to fall.
+A simple rule is to write it as **desired value minus actual value**:
+
+- if the variable is strictly between its bounds, the equation holds with equality,
+- if the variable is at its lower bound, the equation is $\leq 0$ (it would like to fall further),
+- if the variable is at its upper bound, the equation is $\geq 0$ (it would like to rise further).
+:::
+
+# Example: A Simple Static Problem
+
+Assume the simple static problem:
+
+$$\max_x~ 0.5 (x - x^2) ~~\text{s.t.}~~ x \geq 0.9.$$
+
+The first-order condition of the unconstrained problem would be $x = 0.5$.
+However, for the given constraint $x \geq 0.9$, the unconstrained first-order condition cannot be satisfied and the constraint will bind.
+This is how we would specify the problem in Rmod^[Remember that even for a static problem Rmod requires a time index for every endogenous variable.]:
+
+```{rmod, eval=FALSE}
+
+model:
+
+  # wrong specification
+  # x | bounds[0.9, Inf]: x[tt] - 0.5 = 0
+
+  # wrong specification as this is internally evaluated as `x[tt] - 0.5 = 0`
+  # x | bounds[0.9, Inf]: x[tt] = 0.5
+
+  # correct specification
+  x | bounds[0.9, Inf]: 0.5 - x[tt] = 0
+
+run:
+
+  calib()
+
+```
+
+The code snippet also contains potentially erroneous specifications, such as `x | bounds[0.9, Inf]: x[tt] = 0.5`.
+This does not work and the numerical solver invoked in `calib()` will fail to find a solution.
+To better understand this, let us write the Karush-Kuhn-Tucker problem explicitly.
+Recall that for a maximization problem the Lagrangian is $\mathcal{L} = f(x) - \mu g(x)$ with $g(x) \leq 0$, $\mu \geq 0$ and $\mu g(x) = 0$.
+
+\begin{align*}
+  \mathcal{L} &= 0.5 (x - x^2) - \mu(0.9 - x),\\
+  \frac{\partial \mathcal{L}}{\partial x} &= 0 ~~ \Rightarrow ~~ 0.5 - x + \mu = 0.
+\end{align*}
+
+If the constraint does not bind we have $\mu = 0$ and $g(x) < 0$.
+If the constraint binds, then $\mu > 0$ and $g(x) = 0$.
+We can see from the opposite signs of $x$ and $\mu$ in $0.5 - x + \mu = 0$ that both have to move in the same direction.
+If the condition starts to bind, $\mu$ increases from $0$ to a positive number.
+This requires a higher value for $x$, which is consistent with the intended specification of a lower bound.
+
+# Handling More Complex Boundary Conditions
+
+As stated before, boundary values have to be numerical constants.
+This seems rather restrictive at first glance.
+What if we want to have a boundary value that changes over time?
+Or a boundary value that is a function of another endogenous variable?
+All of this can be expressed in Rmod with some extra effort using auxiliary variables and applying the Karush-Kuhn-Tucker conditions.
+This is best demonstrated using an example.
+
+# Example: A Portfolio Problem
+
+Assume we want to compute the dynamic solution to the following portfolio problem.
+We choose our positions for three assets $x^1_t$, $x^2_t$, and $x^3_t$ every period.
+The return of each asset in period $t$ is $p^1_t$, $p^2_t$, and $p^3_t$.
+We can also hold negative positions, that is we borrow.
+We have no additional funds, such that $\sum_i x^i_t = 0$.
+There are quadratic holding costs, $\phi^i/2 (x^i_t)^2$, which imply an interior solution.
+We also assume quadratic adjustment costs, $\chi^i/2 (x^i_t - x^i_{t-1})^2$, such that optimal adjustments happen sluggishly.
+
+The maximization problem can be written as
+
+$$\Pi_t = \max_{x^i_t} \sum_i \left( p^i_tx^i_t - \frac{\phi^i}{2} (x^i_t)^2 - \frac{\chi^i}{2} (x^i_t - x^i_{t-1})^2 \right) + \beta \Pi_{t+1},$$
+
+subject to $\sum_i x^i_t = 0$.
+The Lagrangian is
+
+$$\mathcal{L}_t = \sum_i \left( p^i_tx^i_t - \frac{\phi^i}{2} (x^i_t)^2 - \frac{\chi^i}{2} (x^i_t - x^i_{t-1})^2 \right) - \lambda_t\left(\sum_i x^i_t\right) + \beta \mathcal{L}_{t+1}.$$
+
+The optimality conditions are given by:
+
+\begin{align*}
+  x^i&: ~~p^i_t - \phi^ix^i_t - \chi^i(x^i_t - x^i_{t-1}) + \beta\chi^i(x^i_{t+1} - x^i_t) - \lambda_t = 0,\\
+  \lambda&: ~~\sum_i x^i_t = 0.
+\end{align*}
+
+We assume the following calibration values: $\beta = 0.99$, $p^1_0 = 3.0$, $p^2_0 = 4.0$, $p^3_0 = 5.0$, $\phi^1 = 0.1$, $\phi^2 = 0.15$, $\phi^3 = 0.2$, and $\chi^i = 2.0$.
+We will then look at the effects of an increase of $p^1$ to 4.5.
+
+## Unconstrained
+
+As a benchmark we first look at the case where all asset positions are unconstrained (`portfolio_problem_v1.Rmod`).
+The model block in our Rmod file looks as follows:
+
+```{rmod, eval = FALSE}
+
+model:
+
+  x1: p1[tt] - phi1*x1[tt] - chi1*(x1[tt] - x1[tt-1]) +
+        betta * chi1*(x1[tt+1] - x1[tt]) - lambda[tt] = 0
+  x2: p2[tt] - phi2*x2[tt] - chi2*(x2[tt] - x2[tt-1]) +
+        betta * chi2*(x2[tt+1] - x2[tt]) - lambda[tt] = 0
+  x3: p3[tt] - phi3*x3[tt] - chi3*(x3[tt] - x3[tt-1]) +
+        betta * chi3*(x3[tt+1] - x3[tt]) - lambda[tt] = 0
+
+  lambda: x1[tt] + x2[tt] + x3[tt] = 0
+
+```
+
+We can now run the simulation:
+
+```{r, eval = FALSE}
+compileRmod("portfolio_problem_v1.Rmod", run = FALSE)
+
+calib()
+
+p1[] = 4.5
+
+dynsolve()
+
+myplot()
+
+```
+
+```{r, echo = FALSE}
+#| fig.alt: >
+#|   Asset positions x1, x2, x3 over 20 periods - unconstrained case.
+
+compileRmod("portfolio_problem_v1.Rmod", run = FALSE, verbose = FALSE)
+calib(print_info = FALSE, print_vals = FALSE, verbose = "error_only")
+p1[] = 4.5
+dynsolve(verbose = "error_only")
+myplot()
+
+```
+
+This makes intuitive sense.
+In calibration, optimal behavior is to borrow funds using the cheapest asset (`x1`) and lend them where we get the highest return (`x3`).
+Once the price of `x1` increases, we switch and use `x2` to finance lending to `x3` instead.
+
+## Constant Boundary Conditions
+
+Now let's assume that holdings of the second asset are restricted, $x^2_t \geq 0$.
+We cannot borrow but only lend $x^2$.
+This is straightforward to implement in Rmod.
+We just add the boundary restrictions to `x2` in the model block:
+
+```{rmod, eval = FALSE}
+model:
+
+  # ...
+  x2 | bounds[0, Inf]: p2[tt] - phi2*x2[tt] - chi2*(x2[tt] - x2[tt-1]) +
+        betta * chi2*(x2[tt+1] - x2[tt]) - lambda[tt] = 0
+  # ...
+
+```
+
+```{r, eval = FALSE}
+compileRmod("portfolio_problem_v2.Rmod", run = FALSE)
+
+calib()
+
+p1[] = 4.5
+
+dynsolve()
+
+myplot()
+
+```
+
+```{r, echo = FALSE}
+#| fig.alt: >
+#|   Asset positions x1, x2, x3 over 20 periods - constant boundary conditions.
+
+compileRmod("portfolio_problem_v2.Rmod", run = FALSE, verbose = FALSE)
+calib(print_info = FALSE, print_vals = FALSE, verbose = "error_only")
+p1[] = 4.5
+dynsolve(verbose = "error_only")
+myplot()
+
+```
+
+In this case, the position of $x^2$ falls again, but only to zero where neither lending nor borrowing occurs.
+
+## Exogenous Time-Varying Boundary Conditions
+
+Now let us assume that the lower boundary of $x^2$ is not a fixed constant but a time-varying exogenous variable $\underline{x}^2$.
+We set it equal to 20% of the calibration value of $x^3$ and then change this fraction to 10% after period 10.
+
+This is a little bit more complicated and we have to revisit the optimization problem:
+
+$$\Pi_t = \max_{x^i_t} \sum_i \left( p^i_tx^i_t - \frac{\phi^i}{2} (x^i_t)^2 - \frac{\chi^i}{2} (x^i_t - x^i_{t-1})^2 \right) + \beta \Pi_{t+1},$$
+
+subject to $\sum_i x^i_t = 0$ and $x^2_t \geq \underline{x}^2_t$.
+
+We rewrite the inequality constraint as $g_t = \underline{x}^2_t - x^2_t \leq 0$.
+The Lagrangian now becomes
+
+$$\mathcal{L}_t = \sum_i \left( p^i_tx^i_t - \frac{\phi^i}{2} (x^i_t)^2 - \frac{\chi^i}{2} (x^i_t - x^i_{t-1})^2 \right) - \lambda_t\left(\sum_i x^i_t\right) - \mu_tg_t + \beta \mathcal{L}_{t+1},$$
+
+with the Lagrange multiplier $\mu_t \geq 0$ and the complementary slackness condition $\mu_t g_t = 0$.
+
+The optimality conditions are given by:
+
+\begin{align*}
+  x^i&: ~~p^i_t - \phi^ix^i_t - \chi^i(x^i_t - x^i_{t-1}) + \beta\chi^i(x^i_{t+1} - x^i_t) - \lambda_t = 0, ~~~ i = 1, 3\\
+  x^2&: ~~p^2_t - \phi^2x^2_t - \chi^2(x^2_t - x^2_{t-1}) + \beta\chi^2(x^2_{t+1} - x^2_t) - \lambda_t + \mu_t = 0,\\
+  \lambda&: ~~\sum_i x^i_t = 0,\\
+  \mu&: ~~g_t = \underline{x}^2_t - x^2_t \leq 0 ~~\text{and}~~\mu_t \geq 0.
+\end{align*}
+
+We translate this into the Rmod model block as follows:
+
+```{rmod, eval = FALSE}
+model:
+
+  # ...
+  x2: p2[tt] - phi2*x2[tt] - chi2*(x2[tt] - x2[tt-1]) +
+        betta * chi2*(x2[tt+1] - x2[tt]) - lambda[tt] + mu[tt] = 0
+  # ...
+
+  g  | bounds[-Inf, 0] | slack = mu: g[tt] = x2_bound[tt] - x2[tt]
+  mu | bounds[0, Inf]: g[tt] = 0
+
+calib:
+
+  # ...
+  x2_bound0 = 0.2 * x30
+
+```
+
+Now we simulate our shock again.
+
+```{r, eval = FALSE}
+compileRmod("portfolio_problem_v3.Rmod", run = FALSE)
+
+calib()
+
+p1[] = 4.5
+x2_bound[10:tend] = 0.1 * x30
+
+dynsolve()
+
+myplot()
+
+```
+
+```{r, echo = FALSE}
+#| fig.alt: >
+#|   Asset positions x1, x2, x3 over 20 periods - exogenous time-varying boundary conditions.
+
+compileRmod("portfolio_problem_v3.Rmod", run = FALSE, verbose = FALSE)
+calib(print_info = FALSE, print_vals = FALSE, verbose = "error_only")
+p1[] = 4.5
+x2_bound[10:tend] = 0.1 * x30
+dynsolve(verbose = "error_only")
+myplot()
+
+```
+
+## Endogenous Boundary Conditions
+
+The step to a fully endogenous boundary condition, that is a condition that depends on the current value of another endogenous variable,
+is small.
+Let us assume that $x^2_t \geq \gamma_t x^3_t$, where $\gamma_t$ is exogenously given.
+Again, we rewrite as $g_t = \gamma_t x^3_t - x^2_t \leq 0$.
+We can solve this analogously to before.
+The only difference is that the first-order condition for $x^3$ now gets an additional term.
+The intuition is that when choosing $x^3$ we have to take into account the effect that marginally changing it also changes the restriction for $x^2$.
+We write the Rmod model block as:
+
+```{rmod, eval = FALSE}
+model:
+
+  x1: p1[tt] - phi1*x1[tt] - chi1*(x1[tt] - x1[tt-1]) +
+        betta * chi1*(x1[tt+1] - x1[tt]) - lambda[tt] = 0
+  x2: p2[tt] - phi2*x2[tt] - chi2*(x2[tt] - x2[tt-1]) +
+        betta * chi2*(x2[tt+1] - x2[tt]) - lambda[tt] + mu[tt] = 0
+  x3: p3[tt] - phi3*x3[tt] - chi3*(x3[tt] - x3[tt-1]) +
+        betta * chi3*(x3[tt+1] - x3[tt]) - lambda[tt] - mu[tt]*gam[tt] = 0
+
+  lambda: x1[tt] + x2[tt] + x3[tt] = 0
+
+  g  | bounds[-Inf, 0] | slack = mu: g[tt] = gam[tt] * x3[tt] - x2[tt]
+  mu | bounds[0, Inf]: g[tt] = 0
+
+calib:
+
+  # ...
+  gam0 = 0.2
+
+```
+
+The simulation results now look as follows:
+
+```{r, eval = FALSE}
+compileRmod("portfolio_problem_v4.Rmod", run = FALSE)
+
+calib()
+
+p1[] = 4.5
+
+dynsolve()
+
+myplot()
+
+```
+
+```{r, echo = FALSE}
+#| fig.alt: >
+#|   Asset positions x1, x2, x3 over 20 periods - endogenous boundary conditions.
+
+compileRmod("portfolio_problem_v4.Rmod", run = FALSE, verbose = FALSE)
+calib(print_info = FALSE, print_vals = FALSE, verbose = "error_only")
+p1[] = 4.5
+dynsolve(verbose = "error_only")
+myplot()
+
+```

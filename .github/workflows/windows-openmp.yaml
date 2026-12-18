@@ -1,0 +1,68 @@
+name: Windows-OpenMP-check
+
+on:
+  workflow_dispatch: # manual trigger
+  push:
+    tags: ['**']     # any pushed tag
+
+jobs:
+  windows-openmp:
+    name: Windows (Rtools / OpenMP)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    defaults:
+      run:
+        shell: bash
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      RMOD_RCPP_SHOWOUTPUT: "TRUE"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          http-user-agent: '2'
+          use-public-rspm: true
+          install-rtools: true
+
+      - name: Install dependencies
+        uses: r-lib/actions/setup-r-dependencies@v2
+
+      - name: Install Rmod
+        run: R CMD INSTALL .
+
+      - name: Diagnostics
+        run: |
+          CXX_LINE="$(R CMD config CXX | tr -d '\r')"
+          CXX_BIN="$(echo "${CXX_LINE}" | awk '{print $1}')"
+          echo "CXX: ${CXX_LINE}"
+          "${CXX_BIN}" --version
+          echo "MAKE: $(R CMD config MAKE | tr -d '\r')"
+          echo "--- Makevars / SHLIB_OPENMP_CXXFLAGS ---"
+          Rscript -e 'cat("user Makevars:", tools::makevars_user(), "\n")'
+          Rscript -e 'arch = .Platform$r_arch; mc = if (arch == "") file.path(R.home("etc"), "Makeconf") else file.path(R.home("etc"), arch, "Makeconf"); cat(grep("^SHLIB_OPENMP_CXXFLAGS", readLines(mc), value = TRUE), sep = "\n")'
+          Rscript -e 'cat("effective:", Rmod:::getMakevar("SHLIB_OPENMP_CXXFLAGS"), "\n")'
+
+      - name: Run Hansen1985_ind_lab.Rmod with cpp = TRUE
+        run: |
+          cat <<'EOF' > run_test.R
+          f0 = system.file(package = "Rmod", "examples", "Hansen1985_ind_lab.Rmod")
+          txt = readLines(f0)
+          if (length(grep("periods = 115", txt, fixed = TRUE)) != 1) stop("expected exactly one line with periods = 115")
+          txt = sub("periods = 115", "periods = 10", txt, fixed = TRUE)
+          f = file.path(tempdir(), "Hansen1985_ind_lab.Rmod")
+          writeLines(txt, f)
+          Rmod::compileRmod(f, cpp = TRUE)
+          EOF
+          Rscript run_test.R 2>&1 | tee run.log
+
+      - name: Check OpenMP usage
+        run: |
+          grep -q "using 2 workers" run.log
+          if grep -q "OpenMP is not available" run.log; then echo "OpenMP unexpectedly unavailable"; exit 1; fi

@@ -1,0 +1,71 @@
+# Pissarides2000_ch2_ch6.Rmod
+# Dynamic discrete-time Pissarides (2000) chapter 2 (endogenous job destruction) and 6 (endogenous job acceptance) model: 
+# - In absence of distortions the reservation productivity R is the same at both margins
+# - Simplification: Matches can only be separated after an idiosyncratic shock (surplus can temporarily be negative)
+# - Showcases using integral terms in Rmod
+#
+# Philip Schuster, December 2026
+
+dim:
+
+    tt = 1:100
+
+model:
+
+    q := A * theta[tt]^(-eta)
+
+    # conditional expectation E[x | x >= R] for log-normal idiosyncratic productivity
+    xe: xe[tt] = integrate(fxe, R[tt], Inf) / (1 - G(R[tt]))
+
+    # proportionality factor of match surplus S_t(x) = phi_t * (x - R_t)
+    phi: (1 + r) * phi[tt] = p[tt] + (1 - pin) * phi[tt+1]
+
+    # job creation (free entry) with stochastic matching (Rbar = R):
+    theta: (1 - omega) * phi[tt+1] * (1 - G(R[tt+1])) * (xe[tt+1] - R[tt+1]) = p[tt] * vac / q
+
+    # job destruction: S_t(R_t) = 0
+    R: p[tt] * R[tt] - z[tt] - omega / (1 - omega) * p[tt] * vac * theta[tt] +
+       (1 - pin) * phi[tt+1] * (R[tt] - R[tt+1]) +
+       pin * phi[tt+1] * (1 - G(R[tt+1])) * (xe[tt+1] - R[tt+1]) = 0
+
+    # law of motion for unemployment (job finding probability = theta_t * q(theta_t) * (1 - G(R_t)))
+    u|predet: u[tt+1] = u[tt] + pin * G(R[tt]) * (1 - u[tt]) - theta[tt] * q * (1 - G(R[tt])) * u[tt]
+
+func:
+
+    g   = function(x) dlnorm(x, mu, sig)
+    G   = function(x) plnorm(x, mu, sig)
+    fxe = function(x) x * g(x)
+
+calib:
+
+    p0    = 1
+    z0    = 0.5
+    vac   = 0.2
+    r     = 0.03
+    omega = 0.5
+    eta   = 0.5
+    A     = 0.5
+
+    mu    = 0
+    sig: theta0 = 3.0
+    pin: u0 = 0.03
+
+run:
+
+    # calibration and initial steady state check
+    calib(verbose = "full")
+
+    # temporary persistent negative productivity shock (AR(1))
+    rho = 0.8
+    p[] = p0 * (1 - 0.05 * rho^(0:(tend - 1)))
+
+    # solve transition path
+    dynsolve()
+
+    # plot transition dynamics
+    par(mfrow = c(2, 2))
+    plot(0:tend, c(p0, p), type = "l", xlab = "t", ylab = "p", main = "Aggregate productivity")
+    plot(0:tend, c(u0, u), type = "l", xlab = "t", ylab = "u", main = "Unemployment rate")
+    plot(0:tend, c(theta0, theta), type = "l", xlab = "t", ylab = "theta", main = "Labor market tightness")
+    plot(0:tend, c(R0, R), type = "l", xlab = "t", ylab = "R", main = "Reservation productivity")

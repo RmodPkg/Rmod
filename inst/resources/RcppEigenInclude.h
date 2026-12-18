@@ -1,0 +1,24 @@
+#ifndef RCPPEIGENINCLUDE_HPP
+#define RCPPEIGENINCLUDE_HPP
+
+#define RCPP_NO_MODULES
+#define RCPP_NO_RTTI
+// #define RCPP_NO_SUGAR // needed for Rcpp::rnorm
+
+#define EIGEN_ITERATIVE_SOLVERS_MODULE_H
+#define EIGEN_ITERATIVELINEARSOLVERS_MODULE_H
+// #define EIGEN_KRONECKER_PRODUCT_MODULE_H
+#define EIGEN_MATRIX_FUNCTIONS
+#define EIGEN_NONLINEAROPTIMIZATION_MODULE
+#define EIGEN_NUMERICALDIFF_MODULE
+#define EIGEN_POLYNOMIALS_MODULE_H
+// #define EIGEN_SPARSE_EXTRA_MODULE_H
+#define EIGEN_SPLINES_MODULE_H
+
+// #define EIGEN_INTERNAL_DEBUGGING // uncomment for debugging
+
+#include <RcppEigen.h>
+#include <unsupported/Eigen/CXX11/Tensor>
+
+#endif
+

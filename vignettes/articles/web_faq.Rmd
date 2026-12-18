@@ -1,0 +1,180 @@
+---
+title: "Frequently Asked Questions"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+**Q: What does Rmod do for me?**
+
+A: Rmod takes a high-level description of your dynamic economic model (first-order conditions, resource constraints, etc.) and automatically generates efficient code to solve transition paths between steady states. Specifically, Rmod:
+
+- Compiles your model specification (`.Rmod` file) into executable R or C++ code
+- Automatically computes derivatives (symbolically or via automatic differentiation) for the Jacobian needed by numerical solvers
+- Provides robust calibration routines with support for inverted calibration systems (calibrating parameters to match target variables)
+- Solves perfect foresight transition paths using Newton-type methods with sparse matrix techniques
+- Can generate standalone R packages for your model that don't require the Rmod package to run
+- Handles occasionally binding constraints (experimental)
+- Supports stochastic shocks via the extended path method
+
+Think of Rmod as a compiler and solver generator for dynamic models, similar to how Dynare works but native to R/C++.
+
+---
+
+**Q: What does Rmod not do for me?**
+
+A:
+
+- **Linearization or perturbation methods**: Rmod solves the full non-linear system, not linearized approximations.
+- **Stochastic equilibrium with true rational expectations**: The extended path method approximates stochastic models but agents don't form expectations about potential future shocks.
+- **Estimation routines**: No built-in Bayesian or likelihood-based estimation.
+- **Optimal policy or Ramsey problems**: You must derive and provide the first-order conditions yourself.
+- **Automatic derivation from primitives**: You provide the equilibrium conditions, not the underlying optimization problem.
+
+::: {.callout-note}
+**Rmod assumes you know what equilibrium conditions your model should satisfy.** It then solves those conditions efficiently.
+:::
+
+---
+
+**Q: How does Rmod solve my model, in a nutshell?**
+
+A: Rmod uses a **stacked-time Newton method** to solve the non-linear system of equations characterizing your model's transition path:
+
+1. **Stacking**: All equations for all time periods $t = 1, \ldots, T$ are stacked into one large system $F(x; p) = 0$, where $x$ contains all endogenous variables across time and $p$ are parameters.
+
+2. **Jacobian computation**: Rmod computes the Jacobian matrix $J = \partial F / \partial x$ using either:
+   - Symbolic differentiation with the `Deriv` package (computed once at compile time)
+   - Automatic differentiation with dual numbers (computed at run time)
+
+3. **Sparse solving**: The Jacobian has a banded structure (variables only affect nearby periods), so Rmod uses sparse matrix methods from the `Matrix` package (R) or Eigen (C++) to efficiently solve the Newton step: $J \cdot \Delta x = -F(x)$.
+
+4. **Iteration**: Update $x \leftarrow x + \Delta x$ and repeat until $\|F(x)\| < \text{tol}$.
+
+5. **Boundary conditions**: Predetermined variables (capital, etc.) at $t=1$ are fixed, and the terminal condition typically assumes convergence to a steady state.
+
+The method is similar to Dynare's perfect foresight solver but uses a native R/C++ implementation.
+
+---
+
+**Q: Why not use an existing tool like Dynare or GAMS?**
+
+A: Rmod offers several advantages for certain use cases:
+
+- **No MATLAB dependency**: Rmod is pure R/C++, while Dynare requires MATLAB or Octave
+- **Speed**: C++ compiled models are probably as fast as it gets
+- **Refactorability**: Rmod generates clean, human-readable R/C++ code that you can modify, extend, or integrate into existing projects
+- **Native R integration**: Works seamlessly with R's data analysis and visualization ecosystem
+- **Flexible differentiation**: Choose between symbolic (fast runtime) and automatic (fast compile time) differentiation, with support for non-smooth functions (if-else clauses)
+- **Robust calibration**: Advanced calibration system with automatic partitioning into sequential sub-blocks, reducing dependence on initial guesses
+
+However, Dynare is more mature, with broader features (Bayesian estimation, etc.), and a larger user community. Use Rmod if you want R-native code, need refactorability, or want the calibration features.
+
+---
+
+**Q: Why was Rmod created in the first place?**
+
+A: I develop and maintain large dynamic models in an R/C++ environment.
+Large models are typically accompanied by an array of smaller toy models for experimenting and testing features that might eventually be ported to the large models.
+The decision to write my own tool came from the frustration with the old development process.
+The old process was to either copy-paste and adjust lots of boiler-plate code (which is time-consuming and error-prone) or
+to quickly fire up Dynare (which is incompatible with my software stack and does not produce refactorable code).
+In addition, my goal was to make Rmod flexible enough to express conditions that I have been using in hand-coded models
+but struggled to handle in Dynare, such as run-time conditional branching.
+
+---
+
+**Q: Does Rmod support stochastic models?**
+
+A: Only through the "extended path" method, which means introducing random unanticipated shocks every period.
+In principle, the focus of Rmod is to solve models that describe transitions from one steady state to another, rather
+than temporarily shocking a model locally around a steady state.
+
+---
+
+**Q: What is the difference between "compile time" and "run time"?**
+
+A: A "compiler" converts code from a higher to a lower level of abstraction.
+The `Rmod` package compiles the Rmod language to base R (or C++^[If C++ code is generated, another compilation step converting the generated C++ code to efficient machine code is automatically carried out by Rmod by calling an external C++ compiler.]) code.
+During compilation, Rmod analyzes the model equations, might compute the analytical Jacobian matrix and stores the relevant information in memory or on disk.
+Running a model means using the compiled information to compute a numeric solution to the model for given parameters.
+Changing a parameter or simulating a different shock does not require recompilation.
+However, adding a model equation does.
+Rmod allows for different degrees of trade-offs between compile time and run time.
+The more time one is willing to spend during model compilation the faster the model can then be run.
+
+---
+
+**Q: Is Rmod fast?**
+
+A: Yes! Rmod models compiled to C++ are very fast. Speed depends on several factors:
+
+- **C++ vs R**: C++ code (`cpp = TRUE`) is typically 10-50x faster than pure R
+- **Symbolic vs automatic differentiation**: Symbolic (`deriv_type = "Deriv"`) produces faster run-time code but longer compile times; automatic differentiation (`deriv_type = "AD"`) is the opposite
+- **Sparse matrices**: Automatically exploited when the Jacobian structure permits
+- **Model size**: Larger models benefit more from C++ compilation
+
+For medium-sized models (~50 equations, 300 periods), expect run-time solution times of fractions of a second if compiled to C++.
+
+---
+
+**Q: Should I always compile my model to C++ code then?**
+
+A: Not necessarily. Consider the trade-offs:
+
+**Use C++ (`cpp = TRUE`) when**:
+- Running many simulations (Monte Carlo, extended path with many draws)
+- Model is large and mature
+- Speed is critical
+- Distributing a model package to others
+
+**Use R code when**:
+- Prototyping and debugging (faster compile, easier to inspect)
+- Model is small
+- Running only a few simulations
+- Need to modify generated code frequently
+
+**Mixed strategy**: Develop in R, then switch to C++ for production runs. The compilation overhead for C++ (installing the package) is a one-time cost, but recompilation after model changes takes longer than pure R.
+
+---
+
+**Q: Will this ever be on CRAN?**
+
+A: Possibly, once the package reaches a more mature and stable state. Current priorities are completing planned features and improving documentation. For now, installation from GitHub or local source is the intended distribution method.
+
+---
+
+**Q: Can I request custom model implementations from you?**
+
+A: Please don't. Rmod is a personal project shared openly, not a consulting service. The documentation and examples should provide enough guidance to implement most models. If you encounter genuine bugs or missing features that affect many users, please open an issue on GitHub. For model-specific implementation questions, consider:
+
+- Studying the included examples (`inst/examples/`)
+- Reading the vignettes
+- Consulting with colleagues familiar with dynamic models
+
+Contributing improvements back to Rmod (bug fixes, documentation, examples) is always welcome!
+
+---
+
+**Q: What is the difference from the DynareR package?**
+
+A: DynareR provides an interface for calling Dynare from R. It still requires a 
+working installation of MATLAB/Octave with Dynare. Rmod is a self-contained pure R
+solution with functionality that is similar but distinct when compared to Dynare.
+
+---
+
+**Q: Can I import my Dynare mod files or export my Rmod files to Dynare?**
+
+A: Yes, but with limitations. Rmod provides **basic** import/export (`importmod()` and `exportRmod()`) functionality with a focus on helping you to move a model specification from one platform to another. 
+Given that the feature sets do not perfectly overlap, always expect some manual translation work to be left.
+
+---
+
+
+
+

@@ -1,0 +1,55 @@
+/* Quarto-like callout blocks (single source of truth; accent of note = middle of the pkgdown navbar gradient).
+   Used by the packaged vignettes (css: callout.css) and by pkgdown
+   (pkgdown/assets/callout.css is a symlink to this file, imported in pkgdown/extra.css).
+   Usage in Rmd: ::: {.callout-note} ... ::: ; optional title: ::: {.callout-note title="My title"}
+   Variants: callout-note, callout-tip, callout-warning, callout-important */
+.callout-note, .callout-tip, .callout-warning, .callout-important {
+  --callout-bg: var(--bs-body-bg, #ffffff);
+  border: 2px solid color-mix(in srgb, var(--callout-accent) 35%, var(--callout-bg));
+  border-left: 6px solid var(--callout-accent);
+  border-radius: 4px;
+  background-color: var(--callout-bg);
+  padding: 0;
+  margin: 1em 0;
+  overflow: hidden;
+  position: relative;
+}
+.callout-note      { --callout-accent: #216a7e; --callout-icon: "\24D8";  --callout-title: "Note"; }
+.callout-tip       { --callout-accent: #3f8f5f; --callout-icon: "\261E\FE0E"; --callout-title: "Tip"; --callout-icon-scale: 1.35; }
+.callout-warning   { --callout-accent: #c28a12; --callout-icon: "\26A0\FE0E"; --callout-title: "Warning"; }
+.callout-important { --callout-accent: #b5484a; --callout-icon: "\2757\FE0E"; --callout-title: "Important"; }
+
+.callout-note::before, .callout-tip::before, .callout-warning::before, .callout-important::before {
+  content: var(--callout-title);
+  display: block;
+  line-height: 1.5;
+  padding: 0.1em 0.7em 0.1em 2.1em;
+  margin: 0 0 0.6em 0;
+  font-weight: bold;
+  color: var(--callout-accent);
+  background-color: color-mix(in srgb, var(--callout-accent) 10%, var(--callout-bg));
+}
+.callout-note[data-title]::before, .callout-tip[data-title]::before,
+.callout-warning[data-title]::before, .callout-important[data-title]::before {
+  content: attr(data-title);
+}
+/* icon in its own pseudo-element so it can be scaled without changing the header height */
+.callout-note::after, .callout-tip::after, .callout-warning::after, .callout-important::after {
+  content: var(--callout-icon);
+  position: absolute;
+  top: 0.1em;
+  left: 0.7em;
+  width: 1.2em;
+  line-height: 1.5;
+  text-align: center;
+  font-weight: bold;
+  color: var(--callout-accent);
+  transform: scale(var(--callout-icon-scale, 1));
+}
+.callout-note > *, .callout-tip > *, .callout-warning > *, .callout-important > * {
+  margin-left: 0.7em;
+  margin-right: 0.7em;
+}
+.callout-note > :last-child, .callout-tip > :last-child, .callout-warning > :last-child, .callout-important > :last-child {
+  margin-bottom: 0.6em;
+}

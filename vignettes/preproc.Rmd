@@ -1,0 +1,31 @@
+---
+title: "Pre-Processing in Rmod"
+output:
+  rmarkdown::html_vignette:
+    css: [callout.css, headings.css]
+vignette: >
+  %\VignetteIndexEntry{Pre-Processing in Rmod}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+library(Rmod)
+
+convert_footnotes = function(file) {
+  lines = readLines(file) |> paste0(collapse = "\n")
+  lines = gsub("\\(Note: ((?:[^`()]|`[^`]*`)*?)\\)", "^\\[\\1\\]", lines) |> strsplit("\n") |> unlist()
+  tmp = tempfile(fileext = ".Rmd")
+  writeLines(lines, tmp)
+  tmp
+}
+
+```
+
+```{r, child = system.file(file.path("manual", "preproc_details.Rmd"), package = "Rmod") |> convert_footnotes()}
+```
+

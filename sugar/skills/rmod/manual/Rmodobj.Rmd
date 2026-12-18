@@ -1,0 +1,49 @@
+# What Is an Rmod Object?
+
+An Rmod object is an S3 class of type `Rmodobj`. Under the hood, it consists of nested lists storing all relevant model information retrieved from an Rmod file. It is the output of `compileRmod(...)` if explicitly assigned to a variable, e.g. `mymodel = compileRmod(...)`. An Rmod object can be loaded (`loadRmodobj(...)`), run (`runRmodobj(...)`), or written to disk as a script or R/C++ package (`writeRmodobj(...)`). Loading an `Rmodobj` means that all model variables and functions are initialized in the current calling environment. The default behavior of `compileRmod(...)` is to also load the model once compiled. This can be prevented using `compileRmod(..., run = "no_load")`.
+
+```{r, eval = FALSE}
+
+# automatically loads and runs rbc.Rmod
+compileRmod("rbc.Rmod")
+
+# automatically writes model files to R scripts in ~/Rmods/rbc
+compileRmod("~/Rmods/rbc.Rmod", write = TRUE)
+
+# automatically writes model files to an R/C++ package in ~/Rmods/rbc
+#   and installs the package
+compileRmod("~/Rmods/rbc.Rmod", write = TRUE, cpp = TRUE)
+
+# automatically writes model files to an R/C++ package in ~/Rmods/rbc
+#   without installing the package
+compileRmod("~/Rmods/rbc.Rmod", write = TRUE, cpp = TRUE, noinstall = TRUE)
+
+# automatically loads and runs rbc.Rmod and generates the Rmodobj mymodel
+mymodel = compileRmod("rbc.Rmod")
+
+# automatically loads rbc.Rmod and generates the Rmodobj mymodel
+mymodel = compileRmod("rbc.Rmod", run = FALSE)
+
+# generates the Rmodobj mymodel
+mymodel = compileRmod("rbc.Rmod", run = "no_load")
+
+# loads the Rmodobj mymodel into memory
+loadRmodobj(mymodel)
+
+# loads the Rmodobj mymodel into memory and runs it
+runRmodobj(mymodel)
+
+# writes an Rmodobj mymodel to ~/Rmods/mymodel
+writeRmodobj(mymodel, writepath = "~/Rmods")
+
+# writes an Rmodobj mymodel to the directory where the Rmod file
+#   that generated mymodel was located
+writeRmodobj(mymodel)
+
+```
+
+In addition, `print()`, `summary()`, `plot()`, and `as.list()` are specialized for `Rmodobj`.
+`print()` prints model and calibration equations, endogenous and exogenous variables, as well as parameters,
+user functions, and other information. `summary()` provides a more concise overview, reporting just the
+number of equations and variables of different types. `as.list()` reveals the underlying nested list
+of an `Rmodobj`. `plot()` plots a graph of the calibration system.

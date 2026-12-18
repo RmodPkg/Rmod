@@ -1,0 +1,92 @@
+---
+title: "Some Rmod Sugar"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+```{r, results = 'asis', echo = FALSE}
+if (knitr::is_html_output()) {
+  cat('<div style="text-align: right;">',
+      '[📄 Download this article as PDF](../pdfs/web_sugar_pdf.pdf){.btn .btn-sm .btn-outline-primary}',
+      '</div>',
+      sep = '\n')
+}
+```
+
+# IDE Addins
+
+## RStudio Addin
+
+The Rmod package includes a built-in RStudio addin,
+which appears automatically when the package is loaded.
+It lets the user conveniently compile, load, or pre-process the active Rmod file in the editor.
+Unfortunately, the addin cannot provide syntax highlighting for Rmod files
+because RStudio hard-codes syntax highlighting and does not allow it to be extended.
+
+## VS Code/Positron
+
+An extension for VS Code and Positron is available as a separate [repository](https://github.com/RmodPkg/vscode-Rmod).
+Use "Extensions" -> "..." -> "Install from VSIX..." to install `vscode-Rmod-x.x.x.vsix`.
+The extension provides syntax highlighting for Rmod files and UI buttons
+for compiling, pre-processing, or loading Rmod models.
+This requires the official R extension for Visual Studio Code.
+
+# Syntax Highlighting for Editors
+
+The [repository](https://github.com/RmodPkg/Rmod) also provides **syntax highlighting** for
+`Rmod` files in some commonly used text editors (user mode only, no admin privileges required).
+Note that syntax highlighting is rudimentary and might not capture the full Rmod syntax.
+
+## Vim
+
+To install, add the content of `sugar/vim` from the repository to `~/.vim`.
+From the cloned directory, run:
+
+```
+cd sugar/vim
+cp -r * ~/.vim/
+```
+
+## Nano
+
+To install, add the content of `sugar/nano` from the repository to `~/.nano`.
+From the cloned directory, run:
+
+```
+cd sugar/nano
+cp Rmod.nanorc ~/.nano/
+```
+
+Next, add the following line to the end of `~/.nanorc`:
+
+```
+include "~/.nano/Rmod.nanorc"
+```
+
+## Notepad++ (Windows)
+
+To install, copy `Rmod_Notepad++.xml` from the `sugar/notepad++` folder of the repository.
+Place it at the following location: `%APPDATA%\Notepad++\userDefineLangs`.
+Next, open an `Rmod` file and select `Rmod` at the bottom of Notepad++'s `Language` menu.
+
+# Rmod in Rmd Code Chunks
+
+When the `Rmod` package is loaded, it automatically registers the `rmod` language with `knitr` and provides a custom engine.
+As long as `Rmod` is loaded users can render R Markdown files (`Rmd`) that use the `{rmod}` chunk header to HTML or PDF.
+The engine handles syntax highlighting for Rmod chunks but cannot run them.
+
+::: {.callout-important}
+**Always use `{rmod, eval = FALSE}`**, as the engine cannot run Rmod chunks.
+:::
+
+# AI Skill
+
+The [repository](https://github.com/RmodPkg/Rmod) packages the `rmod` skill, which knows the Rmod grammar, examples, and the full documentation.
+It can help users with writing Rmod files and is located in `sugar/skills`.
+To install the skill, copy the `rmod` skill folder to `.agents/skills` (OpenCode, Copilot), `.claude/skills/` (Claude Code), or `.cursor/skills/` (Cursor).
+Use these paths in the project directory for local installation or in the home directory for global installation.

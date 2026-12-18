@@ -1,0 +1,17 @@
+linters: linters_with_defaults(
+  assignment_linter = NULL,
+  undesirable_operator_linter = undesirable_operator_linter(
+    op = c("<-" = "Use '=' for assignment instead of the left arrow.")
+  ),
+  object_name_linter = NULL,
+  line_length_linter(length = 170L),
+  commas_linter(allow_trailing = TRUE),
+  commented_code_linter = NULL,
+  semicolon_linter = semicolon_linter(allow_compound = TRUE, allow_trailing = FALSE),
+  return_linter = NULL,
+  indentation_linter = NULL # as completely handles by styler, which is very opionated here
+  )
+exclusions: list(
+  "vignettes/",
+  "inst/"
+  )

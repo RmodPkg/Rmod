@@ -1,0 +1,9 @@
+## Child B
+
+```{rmod, eval = FALSE}
+model:
+
+  y = log(a) * x + b
+
+end
+```

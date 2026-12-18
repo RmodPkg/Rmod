@@ -1,0 +1,49 @@
+# A simple OLG life-cycle model
+# - exogenous income profiles y and interest rates
+# - conditional survival probabilities gam
+# - endogenous consumption/savings decision
+# - assets measured end of period
+# - accidental bequests are distributed outside of the model
+
+# Philip Schuster, December 2026
+
+dim:
+    a  = 1:80
+    tt = 1:200
+
+model:
+
+    A: A[1, tt] = y[1,tt] - Cons[1,tt]
+    A: A[a, tt] = (1+r[tt])*A[a-1, tt-1] + y[a,tt] - Cons[a,tt] | a = 2:80
+
+    Cons: Cons[a+1, tt+1] = (betta*(1+r[tt+1])*gam[a, tt])^sigC * Cons[a, tt] | a = 1:79
+    Cons: Cons[80, tt] = (1+r[tt])*A[79, tt-1] + y[80, tt]
+
+calib:
+
+    y0[a]   # promised
+    r0 = 0.05
+    gam0[a] # promised
+    betta = 0.99
+    sigC  = 0.5
+
+run:
+
+    gam0[] = 0.999^(1:80); gam0[80] = 0
+    y0[1:45]  = seq(from = 3, to = 5, length.out = 45)
+    y0[46:80] = 2
+
+    calib(print_vals = FALSE, print_info = FALSE)
+    
+    y[46:80,] = y0[46:80] * 1.3
+
+    dynsolve()
+
+    plot(1:80, y0, type = "l", ylim = c(0, 6))
+    lines(1:80, y[,50], col = "red")
+    
+    plot(1:80, A0, type = "l")
+    lines(1:80, A[,50], col = "red")
+
+    plot(1:80, Cons0, type = "l")
+    lines(1:80, Cons[,50], col = "red")

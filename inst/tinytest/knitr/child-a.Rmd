@@ -1,0 +1,7 @@
+## Child A
+
+```{rmod, eval = FALSE}
+preproc:
+
+  K = Capital
+```

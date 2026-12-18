@@ -1,0 +1,21 @@
+---
+title: "Run-Time Conditionals"
+output:
+  rmarkdown::html_vignette:
+    css: [callout.css, headings.css]
+vignette: >
+  %\VignetteIndexEntry{Run-Time Conditionals}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+```{r, child = system.file(file.path("manual", "runtime_cond_details.Rmd"), package = "Rmod")}
+```
+

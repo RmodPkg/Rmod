@@ -1,0 +1,54 @@
+# IDE Addins
+
+## RStudio Addin
+
+The Rmod packages automatically comes with a built-in RStudio addin. The addin
+should automatically appear when the Rmod package is loaded. It lets the user 
+conveniently compile, load or pre-process the active Rmod file in the editor.
+Unfortunately, the addin cannot provide syntax highlighting for Rmod files
+as syntax highlighting is hard-coded in RStudio and not extendable.
+
+## VS Code/Positron
+
+An extension for VS Code and Positron is available as a separate [repository](https://github.com/RmodPkg/vscode-Rmod).
+Use "Extensions" -> "..." -> "Install from VSIX..." to install `vscode-Rmod-x.x.x.vsix`.
+The extension provides syntax highlighting for Rmod files and UI buttons
+for compiling, pre-processing, or loading Rmod models. This requires the official
+R Extensions for Visual Studio Code to be installed.
+
+<hr>
+
+# Syntax highlighting for editors
+
+The repository provides also provides **syntax highlighting** for
+Rmod files for some commonly used text editors (user mode only, no admin privileges required).
+Note that syntax highlighting is rudimentary and might not capture the Rmod syntax to 100%.
+
+## Vim
+
+To install add the `sugar/vim` content of the repository to `~/.vim`. From the cloned directory run
+
+```
+cd sugar/vim
+cp -r * ~/.vim/
+```
+
+## Nano
+
+To install add the `sugar/nano` content of the repository to `~/.nano`. From the cloned directory run
+
+```
+cd sugar/nano
+cp Rmod.nanorc ~/.nano/
+```
+
+Next add the following line to the end of `~/.nanorc`
+
+```
+include "~/.nano/Rmod.nanorc"
+```
+
+## Notepad++ (Windows)
+
+To install add `Rmod_Notepad++.xml` from the `sugar/notepad++` folder of the repository to `%APPDATA%\Notepad++\userDefineLangs`. Next open an `*.Rmod` file and select `Rmod` at the bottom of Notepad++'s `Language` menu.
+

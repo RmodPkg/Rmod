@@ -1,0 +1,31 @@
+---
+title: "Pre-Processing in Rmod"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+library(Rmod)
+
+convert_footnotes = function(file) {
+  lines = readLines(file) |> paste0(collapse = "\n")
+  lines = gsub("\\(Note: ((?:[^`()]|`[^`]*`)*?)\\)", "^\\[\\1\\]", lines) |> strsplit("\n") |> unlist()
+  tmp = tempfile(fileext = ".Rmd")
+  writeLines(lines, tmp)
+  tmp
+}
+```
+
+```{r, results = 'asis', echo = FALSE}
+if (knitr::is_html_output()) {
+  cat('<div style="text-align: right;">',
+    '[📄 Download this article as PDF](../pdfs/web_preproc_pdf.pdf){.btn .btn-sm .btn-outline-primary}',
+    '</div>',
+    sep = '\n')
+}
+```
+
+```{r, child = system.file(file.path("manual", "preproc_details.Rmd"), package = "Rmod") |> convert_footnotes()}
+```

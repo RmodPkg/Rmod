@@ -1,0 +1,40 @@
+# How to Write an Rmod Model File?
+
+The basics of the Rmod grammar are:
+
+* An Rmod file is a simple text file with the extension `.Rmod`. It is 
+  compiled to an Rmod model object (S3 class `Rmodobj`) and can directly be run with `compileRmod()`.
+* An Rmod file consists of blocks declared by Rmod keywords followed by a colon `:` and a line break.
+  The order of blocks is not important. A block ends where the next block begins, with the `end` keyword or where the file ends.
+  A block of a certain type can appear multiple times. The contained statements are treated as if written in a single block of that type.
+* Every statement ends just like an R expression (line break or a semicolon). Statements can stretch over
+  multiple lines like in regular R (e.g. dangling operator, line break within a bracket term).
+* Comments are preceded by a `#` character like in R. Whitespaces and empty lines are ignored.
+* Each assignment in a statement is done exclusively with the equal sign `=`.
+  The `prerun` and `run` blocks also allow the more conventional left-assignment operator `<-` as they are simply evaluated in R.
+* In the `model` and `calib` blocks each statement has to start with a variable
+  or parameter declaration, i.e. the name followed by a colon `:`. Additional variable attributes
+  can be placed between the name and the colon using the `|` separator.
+* Endogenous variables are declared in the `model` block. The corresponding model equation follows after the variable declaration.
+  Each endogenous variable is therefore connected to one model equation.
+* Parameters and exogenous variables -- which are just treated as 
+  time-varying parameters -- are declared in the `calib` block.
+* In the `calib` block the declaration can be implicit (i.e. can be omitted) if a direct assignment is used, e.g. `myparam = 0.25` is short for `myparam: myparam = 0.25`.
+  Alternatively, the declaration can omit an initialization by just stating the parameter or exogenous variable name (promised declaration) followed by a line break or a semicolon.
+* Valid variable/parameter/function names cannot have the same name as R base functions, Rmod 
+  or C++ keywords. They have to start with a letter and must
+  only contain letters, numbers, and underscores (REGEX: `[A-Za-z][A-Za-z0-9_]*`). In addition,
+  they must not end with a `0`.
+* `tt` represents the time index, and `tend` represents the end of the time horizon. Note that `tt` is used as the time index instead of `t` as `t` is masked in R by the transpose function `t()`.
+  Calibration values of endogenous and exogenous variables are automatically appended with a `0`.
+* Other indices representing cross-sectional variation can only consist of lowercase
+  letters (REGEX: `[a-z]+`). The time index always has to be the last dimension, e.g. `X[i, j, tt]`.
+* Endogenous and exogenous variables are time-varying and represented by matrices of dimension 1 times `tend` in case of no cross-sectional variation or by an arbitrarily sized array in the case of higher dimensions,
+  with the last dimension having length `tend`. Parameters are represented by single numbers or higher dimensional arrays missing the time dimension, e.g. `theta[i, j]`.
+* An exogenous variable `X` has to be declared in the `calib` block using its calibration name including the trailing `0`, e.g. `X0 = 10`.
+* In a model equation cross-sectional indices can be used directly, e.g. `X[1, 2, tt]`, or more generally with the index names as placeholders, e.g. `X[i, j, tt] ... | i = 1:2 | j = 2:3`.
+* In contrast, time-dependent variables can only be used using the placeholder time index `tt`.
+  That means - for example - that `X[tt]`, `X[i, tt+1]`, or `X[tt-4]` are valid, while `X[10]` cannot be used in a model equation.
+  The exception to this rule is the use of the final steady state and the calibration values. That means `X[tend]` and `X0` can be used in model equations.
+* Reduce functions (`sum_i()`, `prod_i()`, `mean_i()`, `count_i()`) aggregate over indices, e.g. `sum_i(X[i, j, tt], i)`. Their names are reserved.
+* Numerical integrals of user-defined functions can be computed with `integrate(f, lower, upper, ...)`, integrating over the first argument of `f`. The name `integrate` is reserved.

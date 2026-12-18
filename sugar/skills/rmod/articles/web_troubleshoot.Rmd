@@ -1,0 +1,27 @@
+---
+title: "Troubleshooting"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+**Q: How can I activate parallel computing using C++ for `stochsim()`?**
+
+A: Running simulations in C++ with several workers requires `OpenMP` to be installed.
+On Linux this should be available if a C++ compiler is present.
+The same is true on Windows if `Rtools` is installed.
+On macOS, `clang` comes without `OpenMP` by default.
+Check out [https://mac.r-project.org/openmp/](https://mac.r-project.org/openmp/) to see how to obtain it.
+Then adding the following to `~/.R/Makevars` should do the trick:
+
+```
+SHLIB_OPENMP_CFLAGS   = -Xclang -fopenmp
+SHLIB_OPENMP_CXXFLAGS = -Xclang -fopenmp
+LDFLAGS += -lomp
+```
+
+

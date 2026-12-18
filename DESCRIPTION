@@ -1,0 +1,41 @@
+Package: Rmod
+Type: Package
+Title: Solve Dynamic Models in Discrete Time
+Version: 0.3.0
+Authors@R: 
+    person("Philip", "Schuster", email = "philschus.dev@gmail.com", role = c("aut", "cre"))
+Description: Solve dynamic models specified in a 
+    plain-text Rmod file that defines model primitives, such as first-order 
+    conditions and resource constraints. From this model file, Rmod generates
+    efficient code in pure R or hybrid R/C++ (via Rcpp) to solve dynamic
+    transition paths. Optionally, it can bundle this code into an R package for repeated use.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Depends: 
+    R (>= 4.5.0)
+Imports: 
+    cli (>= 3.4.1),
+    Deriv (>= 4.3.6)
+Suggests: 
+    BH,
+    clue,
+    digest,
+    dual (>= 0.0.4),
+    geigen,
+    igraph,
+    knitr,
+    Matrix,
+    pbapply,
+    rappdirs,
+    Rcpp,
+    RcppEigen (>= 0.3.4),
+    rmarkdown,
+    rstudioapi,
+    tinytest
+Config/Needs/website: rmarkdown
+Config/Needs/coverage: covr
+VignetteBuilder: knitr
+URL: https://rmodpkg.github.io/Rmoddocs/, https://github.com/RmodPkg/Rmod
+BugReports: https://github.com/RmodPkg/Rmod/issues
+Config/roxygen2/version: 8.1.2

@@ -1,0 +1,43 @@
+---
+title: "Refactoring Rmod Models"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+```{r, results = 'asis', echo = FALSE}
+if (knitr::is_html_output()) {
+  cat('<div style="text-align: right;">',
+    '[📄 Download this article as PDF](../pdfs/web_refactoring_pdf.pdf){.btn .btn-sm .btn-outline-primary}',
+    '</div>',
+    sep = '\n')
+}
+```
+
+Rmod allows for the possibility of writing generated model code to disk. This is useful
+for reusing a model but also for refactoring, in particular, for integrating the generated code
+into another code base. Reasons to do this could be hand-written estimation procedures wrapped
+around the model code or integrating or linking the generated model into a larger model. Rmod
+was specifically designed to generate code that is human-readable and therefore easier to edit 
+and refactor manually.
+
+# Using the Internal C++ Interface
+
+The core solving routines (`dynamic.cpp`, `static.cpp`, etc.) are written in plain C++/Eigen.
+They are independent of the current model and take two objects of types `T_Rmodctrl` and `T_Rmoddata`
+as inputs. Further, `data.cpp` and `funcs.cpp` are model-specific, containing the declarations 
+of the model variables and equations. When creating model code for C++, Rmod will automatically
+create interfaces (`interface_dynamic.cpp` and `interface_static.cpp`) that allow calling 
+the routines from within R using `Rcpp`. `Rmodctrl` and `Rmoddata` are two regular nested
+R lists (wrapped into `Rcpp::List`) that are converted into `T_Rmodctrl` and `T_Rmoddata`
+objects in the interface files. This means that just rewriting the interfaces allows one to
+easily change how the model is called. One could therefore, for example, run the model just
+as a stand-alone C++ project (sidestepping R/Rcpp altogether). It only requires rewriting the
+interfaces and changing the included headers (including regular Eigen headers instead of
+RcppEigen, etc.).
+
+<!-- TODO: # An illustrative Example of Integrating an Rmod Model into a Larger Model -->

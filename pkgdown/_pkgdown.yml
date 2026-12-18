@@ -1,0 +1,111 @@
+url: https://rmodpkg.github.io/Rmoddocs/
+
+home:
+  title: Solve Dynamic Models in Discrete Time
+  links:
+    - text: Rmod examples
+      href: https://github.com/RmodPkg/RmodExamples
+
+authors:
+  Philip Schuster:
+    href: https://www.philipschuster.net/
+
+development:
+  mode: auto
+
+template:
+  bootstrap: 5
+  bootswatch: spacelab
+  theme: solarized #solarized-light #haddock #gruvbox-light #nord
+  bslib:
+    code-bg: "#dddddd"
+    #navbar-light-bg: "#6699cc"   # Light mode navbar blue
+    #navbar-dark-bg: "#003366"    # Dark mode navbar dark blue
+  math-rendering: mathjax
+
+# possible code themes: a11y-dark, a11y-light, arrow-dark, arrow-light, atom-one-dark, atom-one-light, ayu-dark, ayu-light, ayu-mirage, breeze-dark, breeze-light, breezedark, dracula, espresso, github-dark, github-light, gruvbox-dark, gruvbox-light, haddock, kate, monochrome-dark, monochrome-light, monochrome, monokai, nord, oblivion, printing, pygments, radical, solarized-dark, solarized-light, solarized, tango, vim-dark, zenburn
+
+reference:
+  - title: Compiling a Model
+    desc: Main user functions to read and compile an Rmod file
+    contents:
+      - compileRmod
+      - macrofunc_parse
+      - partial
+      - precompile
+      - preprocRmod
+      - Rmodobj
+  - title: Running a Model
+    desc: Functions to run a loaded model
+    contents:
+      - calib
+      - extendpath
+      - dynsolve
+      - ss
+      - stochsim
+  - title: Defining Shocks
+    desc: Functions to define a model shock
+    contents:
+      - hpfilter
+      - hpfilter0
+      - shocks
+  - title: Import/Export
+    desc: Functions to import from and export to Dynare
+    contents:
+      - importmod
+      - mod2Rmod
+      - exportRmodobj
+      - exportRmod
+      - Rmod2mod
+  - title: Support Functions and Environments
+    contents:
+      - clear_cache
+      - genbeta
+      - packs
+      - Rmod_allowed_funcs
+      - thisfile
+      - unpacks
+      - zeros
+
+navbar:
+  components:
+    intro:
+      text: Get Started
+      href: articles/web_get_started.html
+    articles:
+      text: Articles
+      menu:
+        - text: General Topics
+        - text: Frequently Asked Questions
+          href: articles/web_faq.html
+        - text: Troubleshooting
+          href: articles/web_troubleshoot.html
+        - text: ---
+        - text: Advanced Rmod Model Writing
+        - text: Rmod Model File in Detail
+          href: articles/web_blocks.html
+        - text: Unanticipated Shocks
+          href: articles/web_unanticipated.html
+        - text: The Pre-Processor
+          href: articles/web_preproc.html
+        - text: Multi-Dimensional Variables
+          href: articles/web_multidim.html
+        - text: Run-Time Conditionals
+          href: articles/web_runtime_cond.html
+        - text: Occasionally Binding Constraints
+          href: articles/web_bounds.html
+        - text: Importing From Dynare
+          href: articles/web_importmod.html
+        - text: ---
+        - text: More on Rmod
+        - text: How Does Rmod Work Under the Hood?
+          href: articles/web_underhood.html
+        - text: The Calibration System Partitioning Algorithm
+          href: articles/web_calib_part.html
+        - text: Performance Considerations
+          href: articles/web_speed.html
+        - text: Refactoring Rmod Models
+          href: articles/web_refactoring.html
+        - text: Some Rmod Sugar
+          href: articles/web_sugar.html
+

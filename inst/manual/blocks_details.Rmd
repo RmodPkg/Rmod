@@ -1,0 +1,331 @@
+# The `model` Block
+
+The `model` block contains the main model equations. This is the only required block in an `Rmod` file. Each line declares a variable and its corresponding equation.
+
+The general syntax separates declarations, equations, loop controls, and pre-processor statements using `|` and `:`. The order of attributes and loop controls does not matter within their respective sections.
+
+```{rmod, eval = FALSE}
+model:
+  
+  # ------- declaration -------   ---- equation -----   ----- loop control ------   --- pre-proc ---
+  # [name] | [attr. #1] | [...] : [equation with '='] | [loop control #1] | [...] | [pre-proc sugar]
+
+  # examples:
+  K | predet: K[tt + 1] = K[tt] * (1 - delta) + Inv[tt]
+  K | predet: K[j, tt + 1] = K[j, tt] * (1 - delta[j]) + Inv[j, tt]         | j = 1:5
+  K@x | predet: K@x[j, tt + 1] = K@x[j, tt] * (1 - delta@x) + Inv@x[j, tt]  | j = 1:5 | @x = , _G, _CG
+  X | bounds[0, Inf]: log(Z[tt]) - X[tt] = 0
+  # ...
+  
+```
+
+The possible attributes are:
+
+- `predet`: marks a variable as predetermined
+- `bounds[min, max]`: sets bounds for variable values; `min` and `max` have to be numeric values
+- `slack = varname`: associates a slack variable for complementarity if bounds are used
+
+::: {.callout-important}
+Defining bounds turns the problem of solving a system of non-linear equations into a mixed complementarity problem (MCP).
+As a consequence, equations marked as potentially slack are **no longer invariant to sign changes**: multiplying such an equation by -1 defines a different problem.
+By convention, Rmod assumes that the underlying problem is a **maximization** problem.
+:::
+
+One can use user-defined functions (see `func` block documentation) or the following native functions:
+
+```{r, echo = TRUE, eval = TRUE}
+names(Rmod_allowed_funcs)
+```
+
+Distribution functions only support the cut-off value (quantile) and the key parameters of the distribution, which can be passed by position or by name:
+`dnorm(x, mean = 0, sd = 1)`, `pnorm(q, mean = 0, sd = 1)`, `dlnorm(x, meanlog = 0, sdlog = 1)`, `plnorm(q, meanlog = 0, sdlog = 1)`,
+`dunif(x, min = 0, max = 1)`, `punif(q, min = 0, max = 1)`, `dexp(x, rate = 1)`, `pexp(q, rate = 1)`, `dgamma(x, shape, rate = 1)`, `pgamma(q, shape, rate = 1)`,
+`dbeta(x, shape1, shape2)`, `pbeta(q, shape1, shape2)`, `dgenbeta(x, shape1, shape2, min = 0, max = 1)` and `pgenbeta(q, shape1, shape2, min = 0, max = 1)`.
+Further options of the R implementations (e.g. `lower.tail`, `log`, `log.p` or `scale`) are not supported.
+Derivatives are available with respect to all supported arguments, except for the shape parameters of `pgamma()`, `pbeta()` and `pgenbeta()`,
+which therefore must not depend on model variables or calibrated parameters. Compiling a model that uses the gamma or beta distribution (or `gamma()`) to C++ requires the `BH` package.
+
+Numerical integrals can be evaluated using `integrate(f, lower, upper, ...)`, where `f` is a user-defined function from the `func` block and integration is over its first argument.
+The bounds `lower` and `upper` may be numbers (including `-Inf` and `Inf`), parameters, or model expressions.
+Any additional arguments of `f` are passed after `upper` (by position or by name), while parameters from `calib` remain accessible inside `f` as usual.
+`integrate()` can be used in the `model`, `calib`, and `func` blocks (including together with `partial()`).
+Compiling a model that uses `integrate()` to C++ requires the `BH` package.
+
+```{rmod, eval = FALSE}
+func:
+  xg = function(x) x * dlnorm(x, mu, sig)
+  h  = function(x, w) (x - w)^2 * dlnorm(x, mu, sig)
+
+model:
+  xe: xe[tt] = integrate(xg, R[tt], Inf) / (1 - plnorm(R[tt], mu, sig))
+  v:  v[tt]  = integrate(h, a[tt], b[tt], w[tt])
+```
+
+Further, one can use intermediate variables with short-hand notation in the `model` block, which are substituted before the computations.
+
+```{rmod, eval = FALSE}
+model:
+
+  eos := 1/rho
+  x1: x1[tt] = (a1/a2 * p2[tt]/p1[tt])^eos
+
+  # equivalent to:
+  # x1: x1[tt] = (a1/a2 * p2[tt]/p1[tt])^(1/rho) # eos is automatically put in brackets
+
+```
+
+Model equations involving multi-dimensional variables can be written explicitly or via loop control statements (`| ind = ...`), and can use reduce functions such as `sum_i()`.
+See the vignette *Multi-Dimensional Variables* (`vignette("multidim", package = "Rmod")`, also available as an article on the package website) for details.
+
+# The `calib` Block
+
+The `calib` block specifies parameters and their calibration.
+Parameters can be directly assigned values or calibrated to match target equations.
+Multiple declaration types are supported:
+
+```{rmod, eval = FALSE}
+calib:
+
+  # ---- declaration ---   ---- equation -----   ----- loop control ------
+  # [name] | [attribute] : [equation with '='] | [loop control #1] | [...]
+  # 
+  # ------- short-hand value declaration --------
+  # [name] = [value or an evaluatable expression]
+
+  # examples:
+
+  # value declaration: directly assign a parameter value
+  alpha: alpha = 0.33
+  alpha = 0.33  # short-hand, equivalent to line before
+  alpha = 1/3   # expression evaluatable at compile time
+    
+  # const value declaration: parameter cannot be changed after model compilation
+  delta | const = 0.025
+  
+  # promised declaration: declared but value provided later
+  delta  # for parameter
+  TFP0   # for exogenous variable
+  
+  # explicit declaration: is directly inserted into the system
+  delta: delta = 0.2 * Y0 / K0
+
+  # implicit value declaration: inserts value for calibration target
+  psi:  L0 = 0.7
+  TFP0: Y0 = 1.0
+
+  # general implicit declaration
+  delta: K0 * delta = 0.2 * Y0
+
+  # multi-dimensional variables
+  delta[1] = 0.03
+  delta[2]: delta[2] = 0.04
+
+  delta[j] = 0.035 | j = 1:2
+
+```
+
+Value declarations just assign a value to a parameter or time-dependent exogenous variable.
+
+::: {.callout-warning}
+Do not forget to use the **calibration value notation** for time-dependent variables with an appended `0`, i.e. use `X0` not `X` or `X[tt]`.
+:::
+
+Defining a value declaration using the attribute `const` implies that the literal value is used during model compilation.
+This can be used to write the model in more general functional forms and then specialize those forms by eliminating `if` branches at compile time.
+For example, assume the following user function was defined (see `func` block documentation below): `U = function(Cons) if (sigC == 1) log(Cons) else (Cons^(1-1/sigC)-1)/(1-1/sigC)`.
+With `sigC | const = 1` this will remove the second `if` branch and effectively become `U = function(Cons) log(Cons)` with no runtime costs.
+Note that `const` cannot be used for multi-dimensional parameters.
+
+Non-value declarations can be explicit or implicit. Explicit declarations isolate the variable on one side and can be eliminated by inserting into the system (use `compileRmod(..., calib_elim_explicit = TRUE)`).
+Implicit declarations can be of two forms: implicit value declaration or general implicit declaration.
+In contrast to the steady state equation system, an implicit value declaration simply swaps two unknowns, but leaves the calibration system of equations unchanged.
+A general implicit declaration is handled by expanding the calibration system of equations by an equation and an unknown.
+
+If possible, `Rmod` will convert an implicit declaration, such as `delta: delta * K0 = 0.2 * Y0`, to an explicit declaration, such as `delta: delta = 0.2 * Y0 / K0`, automatically.
+
+The `calib` block allows intermediate terms (`:=`) just like the `model` block:
+
+```{rmod, eval = FALSE}
+   calib:
+   
+   # intermediate terms
+   laborshare := 0.6
+   capitalshare := 1 - laborshare
+
+   ...
+
+```
+
+Working with multi-dimensional variables (including reduce functions) works like in the `model` block.
+
+# The `startguess` Block
+
+The `startguess` block provides initial guesses for the unknowns of the calibration equation system. The unknowns are the variables declared in the `calib` block.
+If no starting guess is provided for an unknown, the default value of 0.5 is used.
+Small models typically do not require any starting guesses.
+The more the calibration relies on calibration target matching, the less the numerical solvers depend on good starting guesses.
+Starting guesses improve robustness in particular where a wrong guess has big qualitative or nonsensical consequences, e.g. using 0.5 as a starting guess for a monthly interest rate.
+
+```{rmod, eval = FALSE}
+startguess:
+
+  # ---------- start guess declaration ----------   ----- loop control ------
+  # [name] = [value or an evaluatable expression] | [loop control #1] | [...]
+
+  # examples:
+
+  # provide starting values for calibration parameters
+  psi   = 2.0
+  TFP0  = 1.1
+  delta = 0.025
+  
+  # can also use expressions
+  alpha = 1/3
+
+  # fill in multi-dimensional variables
+  gam[j] = 0.95 | j = 1:10    # explicit loop control
+  chi[j] = 0.95               # implicit loop control (based on dim block)
+
+  # reduce functions are also available
+  K0[j]  = 10 / count_i(j)
+```
+
+# The `func` Block
+
+The `func` block defines user functions that can be used in model equations.
+Functions can be full definitions or partial derivatives of other functions using the `partial()` operator.
+
+```{rmod, eval = FALSE}
+func:
+
+  # --------- user function declaration ----------
+  # [name] = function([arguments]) [function body]
+  # [name] = partial([name], [argument])
+
+  # examples:
+
+  # function definition: name = function(args) body
+  Y   = function(TFP, K, L) TFP * K^alpha * L^(1-alpha)
+  U   = function(Cons, L) log(Cons) - psi*L^(1+sigL)/(1+sigL)
+  
+  # partial derivatives: name = partial(function, argument)
+  Y_K = partial(Y, K)
+  Y_L = partial(Y, L)
+  U_C = partial(U, Cons)
+  U_L = partial(U, L)
+```
+
+Parameters are globally accessible and do not have to be defined explicitly as function arguments (even if they are unknowns during calibration).
+In contrast, time-varying inputs have to be defined as function arguments. `partial()` returns a function with the same arguments as the original function.
+Note that each argument and each parameter has to be a scalar. User functions are callable from other user functions.
+
+# The `preproc` Block
+
+The `preproc` block defines text replacement patterns (aliasing) that are applied to the model and calibration equations before parsing.
+Loop controls after `|` expand patterns combinatorially.
+
+```{rmod, eval = FALSE}
+preproc:
+
+  # -- pattern --   --- replacement ---   ---- loop control -------
+  # [  pattern  ] = [   replacement   ] | [loop control #1] | [...]
+
+  # examples:
+
+  # simple replacement
+  UC[tt] = U_C(Cons[tt], L[tt])
+  
+  # with loop controls: expands to multiple replacements
+  # @s = 0, [tt], [tt+1] creates 3 variants
+  # @x = , _C, _L creates 3 variants
+  # total: 3 × 3 = 9 replacements
+  U@x@s = U@x(Cons@s, L@s) | @s = 0, [tt], [tt+1] | @x = , _C, _L
+  
+  # escaped characters: use \= \, \: \s to prevent special interpretation
+```
+
+See the pre-processor vignette for more details.
+
+# The `dim` Block
+
+The `dim` block declares the dimensions (index ranges) used in the model. Index names must consist of lowercase letters only.
+If the time index `tt` is not specified, it defaults to `tt = 1:300`. The variable `tend` is automatically set to the last time index (in this case `300`).
+
+::: {.callout-warning}
+Currently, `tend` **must not be changed** at run time.
+:::
+
+```{rmod, eval = FALSE}
+dim:
+
+  # declare index ranges: indexname = start:end
+  i  = 1:5    # sector index
+  j  = 1:3    # region index
+  tt = 1:100  # time index (if not specified, defaults to 1:300)
+```
+
+# The `option` Block
+
+The `option` block sets compilation options that control code generation and optimization. These options can also be passed as arguments to `compileRmod()`, where function arguments take precedence over block declarations.
+
+```{rmod, eval = FALSE}
+option:
+
+  # add comments to generated code (default: TRUE)
+  annotate = TRUE
+  
+  # differentiation method: "Deriv" or "AD" (default: "Deriv")
+  # "Deriv": symbolic differentiation (longer compile, faster runtime)
+  # "AD": automatic differentiation (shorter compile, slower runtime)
+  deriv_type = "Deriv"
+  
+  # differentiation method for calibration: "Deriv" or "AD" (default: "AD")
+  deriv_type_calib = "AD"
+  
+  # use partitioned calibration system (default: TRUE)
+  calib_blocks = TRUE
+  
+  # cache derivative computations (default: TRUE)
+  use_cache = TRUE
+  
+  # check for name conflicts with masked base functions (default: TRUE)
+  block_masked = TRUE
+```
+
+# The `run` Block
+
+The `run` block contains R code that is executed after the model is compiled and loaded. This typically includes calibration, shock specification, and solution commands.
+The code has access to all model variables and functions.
+
+```{rmod, eval = FALSE}
+run:
+
+  # calibrate parameters to steady state
+  calib()
+  
+  # apply a shock to initial capital
+  K[1] = K0 * 0.95
+  
+  # solve for transition path
+  dynsolve()
+  
+  # plot results
+  plot(0:tend, c(K0, K))
+```
+
+# The `prerun` Block
+
+The `prerun` block contains R code that is evaluated in the calling environment before any other processing occurs.
+This is useful for defining variables or loading data that should be available during the compilation process (e.g., for use in conditional preprocessing with `@IF`).
+
+```{rmod, eval = FALSE}
+prerun:
+
+  # execute a function
+  rm(list = ls())
+
+  # define variables for use in compilation
+  use_labor = TRUE
+  n_sectors = 5
+
+```

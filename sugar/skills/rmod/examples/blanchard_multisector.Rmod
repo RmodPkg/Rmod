@@ -1,0 +1,204 @@
+##############################
+# A Blanchard-Yaari Model with Input-Output Structure
+# - Finitely-lived households (Blanchard-Yaari) with exogenous hours supply
+# - Small open economy with homogeneous goods (perfect substitutability between domestic and foreign - no Armington assumption)
+# - Capital adjustment costs J
+# - No government
+# - Production:
+#   Z[j] = CES(Y[j], Q[j])                # final good
+#              Y[j] = CD(K[j], L[j])      # value-added good
+#              Q[j] = CES(Qi[j,i] over i) # intermediate-goods (usage of final good) 
+# - j... production sector, i... use sector (j = i!)
+# - CES-preferences over goods i within each demand type (Cons, It)
+# - Goods prices and wages normalized to 1.0
+# - CES-preferences for sector-specific labor supply: LS = CES(L[j] over j)
+
+# This Rmod file showcases:
+# - Macro functions for multi-dimensional variables
+# - Reduce functions
+# - Calibration with multi-dimensional variables (explicit, implicit, promised)
+#
+# Philip Schuster, December 2026
+##############################
+
+dim:
+
+  tt = 1:500
+  j  = 1:2
+  i  = 1:2
+
+model:
+  
+  # Household sector
+  N|predet: N[tt+1]  = gam*N[tt] + NB[tt]
+  LS:       LS[tt]   = ell[tt]*N[tt]
+  Lam:      Lam[tt]  = pCons[tt]^(1-sigC) + betta^sigC*(1+r[tt])^(sigC-1)*gam*Lam[tt+1]
+  Om:       Om[tt]   = Lam[tt]*pCons[tt]^(sigC-1)
+  H:        H[tt]    = wLS[tt]*LS[tt] + gam*H[tt+1]*N[tt]/N[tt+1]/(1+r[tt])
+  Cons:     Cons[tt] = (A[tt] + H[tt])/(pCons[tt]*Om[tt])
+    
+  # Sector-specific labor supply
+  @CESd(LS, L, sharename = a, pricename = w, ind = j)
+
+  # Value added goods producers
+  wL: wL[j,tt]        = pY[j,tt]*Y_L[j,tt]
+  K|predet: K[j,tt+1] = (1-delta[j])*K[j,tt] + Inv[j,tt]
+  Inv: qTob[j,tt+1]   = pIt[tt]*(1+r[tt])*(1+J_I[j,tt])
+  qTob: qTob[j,tt]    = pK[j,tt] - pIt[tt]*J_K[j,tt] + qTob[j,tt+1]/(1+r[tt])*(1-delta[j])
+  pK: pK[j,tt]        = pY[j,tt]*Y_K[j,tt]
+  Div: Div[j,tt]      = pY[j,tt]*Y[j,tt] - wL[j,tt]*L[j,tt] - pIt[tt]*Inv[j,tt] - pIt[tt]*J[j,tt]
+  Vi: Vi[j,tt]        = Div[j,tt] + Vi[j,tt+1]/(1+r[tt])
+
+  # Final goods producers
+  pY: pY[j,tt] = pZ[j,tt]*Z_Y[j,tt]
+  Q:  pQ[j,tt] = pZ[j,tt]*Z_Q[j,tt]
+
+  # CES demand splitting for final goods demand from consumption and investment
+  pConsi: pConsi[i,tt] = pZ[i,tt]
+  pIti:   pIti[i,tt]   = pZ[i,tt]
+
+  @CESd(Cons, Consi, sharename = a, ind = i)
+  @CESd(It, Iti, sharename = a, ind = i)
+   
+  # Intermediate goods
+  pQi: pQi[i,j,tt] = pZ[i,tt]
+  @CESd(Q, Qi, sharename = a, ind = i, j, ind_aggr = j, nestCD = F)
+  
+  # Market clearing final goods markets
+  pZ: Z[i,tt]  = Consi[i,tt] + Iti[i,tt] + sum_i(Qi[i,j,tt], j) + TBg[i,tt]
+  
+  # Aggregation
+  V:         V[tt]    = sum_i(Vi[j,tt], j)
+  A:         A[tt]    = DF[tt] + V[tt]
+  DF|predet: DF[tt+1] = (1+r[tt])*(DF[tt] + TB[tt])
+  TB:        TB[tt]   = sum_i(pZ[j,tt]*TBg[j,tt], j)
+  It:        It[tt]   = sum_i(Inv[j,tt] + J[j,tt], j)
+  GVA:       GVA[tt]  = sum_i(pY[j,tt]*Y[j,tt], j)
+  GVA_real:  GVA_real[tt]  = sum_i(pY0[j]*Y[j,tt], j)
+  Prod:      Prod[j,tt] = Y[j,tt]
+
+  # Shocks
+  TFP: log(TFP[j,tt]/TFP_ss[j]) = rhoA*log(TFP[j,tt-1]/TFP_ss[j]) + eA[j,tt]
+  TBg: log(pZ[j,tt])          = rhoP*log(pZ[j,tt-1]) + eP[j,tt]
+  r:   r[tt] - r_ss           = rhoR*(r[tt-1] - r_ss) + eR[tt]
+
+func:
+
+  # use second 'ind' argument to create templates for Y[j,tt],... and Y[i,tt],...
+  @CDf(Y, K, L, sharename = alpha, scale = TFP, ind = j, ind = i)
+  @CESf(Z, Y, Q, sharename = z, ind = j, ind = i)
+
+  # capital adjustment cost function
+  J   = function(K,Inv,delta) psi/2*K*(Inv/K-delta)^2
+  J_K = partial(J,K)
+  J_I = partial(J,Inv)
+
+preproc:
+
+  J@x@s = J@x(K@s,Inv@s,delta[j])           | @s = 0[j], [j\\,tt], [j\\,tt+1] | @x = , _K, _I
+  
+calib:
+
+  GVA_total := 100
+  w_target := 2.0
+  r_ss = 0.04
+
+  GVA_share[1] = 0.4
+  GVA_share[2] = 0.6
+
+  Y_target[j] = GVA_total * GVA_share[j] # use pY0[j] = 1.0
+
+  incshareK[1] = 0.3
+  incshareK[2] = 0.4
+  incshareL[j] = 1 - incshareK[j]
+
+  K_target[j] = Y_target[j] * incshareK[j] / pK0[j]
+  L_target[j] = Y_target[j] * incshareL[j] / w_target
+
+  @CDf_calib(Y, K, L, sharename = alpha, scale = TFP, ind = j)
+
+  Q_target[1] = Y_target[1] * 0.75
+  Q_target[2] = Y_target[2] * 0.6
+  
+   # uses price normalization to 1
+  Z_target[j] = Y_target[j] + Q_target[j]
+  incshareY[j] = Y_target[j] / Z_target[j] 
+  incshareQ[j] = 1 - incshareY[j]
+
+  @CESf_calib(Z, Y, Q, sharename = z, ind = j, ind = i)
+
+  betta = 0.97
+  gam = 40/41
+  NB0: N0 = 100 
+  ell0: wLS0 = w_target
+  aL: wL0[j] = w_target
+  psi = 10
+  
+  delta[1] = 0.10
+  delta[2] = 0.08
+
+  # elasticities
+  sigC = 0.7
+  sigLS = 2.0
+ 
+  sigQ[1] = 0.5
+  sigQ[2] = 0.6
+
+  sigCons = 1.2
+  sigIt = 0.8
+  sigZ[j] = 0.3
+  
+  Consishare[1] = 0.4
+  Consishare[2] = 0.6
+
+  Itishare[1] = 0.7
+  Itishare[2] = 0.3
+  
+  @CESd_calib(Cons, Consi, sharename = a, ind = i)
+  @CESd_calib(It, Iti, sharename = a, ind = i)
+  
+  TFP_ss: pY0[j]*Y0[j] = Y_target[j]
+
+  aQi[i,j] # promised, setting values is deferred
+
+  # shocks
+  rhoA = 0.9
+  rhoP = 0.8
+  rhoR = 0.8
+  eR0 = 0
+  eA0[j] = 0
+  eP0[j] = 0
+
+run:
+
+  aQi = matrix(c(0.6,0.4,0.3,0.7), 2, 2)
+
+  calib()
+
+  # eR[1] = 0.005
+  # eA[1,1] = 0.01
+  # eA[2,1] = 0.01
+  eP[1,1] = 0.01
+  # eP[2,1] = 0.01
+
+  dynsolve()
+
+  # abs deviation from steady state
+  myplot = function(varnames, cols = NA) {
+    add0 = function(x) sub(",\\s*\\]", "]", sub("^([A-Za-z.][A-Za-z0-9._]*)", "\\10", x))
+    if (!is.na(cols)) par(mfrow = c(ceiling(length(varnames) / cols), cols))
+    for (varname in varnames) {
+      plot(0:tend,
+      c(0, eval(parse(text = paste(varname, "-", add0(varname))))),
+      xlim = c(0, 40), xaxs = "i", type = "l", col = "#2CA198",
+      xlab = "Periods", 
+      ylab = "abs deviation from ss",
+      main = varname)
+      abline(h = 0, col = "black")
+    }
+    if (!is.na(cols)) par(mfrow = c(1, 1)) # reset
+  }
+
+  myplot(c("GVA", "GVA_real", "Cons", "DF",
+           "wL[1,]", "wL[2,]", "L[1,]", "L[2,]",
+           "Prod[1,]", "Prod[2,]", "TBg[1,]", "TBg[2,]"), cols = 4)

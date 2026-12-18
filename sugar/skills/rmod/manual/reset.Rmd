@@ -1,0 +1,15 @@
+# How Do I Reset My Model?
+
+Let us assume we now want to simulate a different shock with the current model.
+We do not have to recompile the model to do that.
+There are two ways to reset a model and start again from a blank sheet.
+
+The first option is to just call `calib()` again.
+This will recalibrate the model and fill all time series with the calibration values again, as the default value of `calib()`'s `fill_after` argument is `TRUE`.
+This approach resets all endogenous and exogenous variables. However, changes to parameters persist.
+
+::: {.callout-tip}
+**The cleanest option to reset a model is to reload it by calling `loadRmodobj(my_model)`** given that we previously called `my_model = compileRmod(...)`.
+This will reinitialize all loaded objects from exogenous and endogenous variables to parameters and user-functions.
+:::
+

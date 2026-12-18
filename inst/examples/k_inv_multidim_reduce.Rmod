@@ -1,0 +1,70 @@
+##############################
+# Simple multi-dimensional capital accumulation with reduce functions
+# Showcases sum_i(), prod_i(), mean_i(), and count_i()
+#
+# Philip Schuster, December 2026
+##############################
+
+#-------------------------------------------------------------------------------
+
+dim:
+
+  tt = 1:600
+  j  = 1:2       # sectors
+  k  = 1:3       # capital types
+
+#-------------------------------------------------------------------------------
+
+model:
+
+  K|predet: K[j,k,tt+1] = Inv[j,tt] + (1-delta[j])*K[j,k,tt]
+
+  # aggregate over sectors (loop control for k is inserted automatically, j is aggregated)
+  KT: KT[k,tt] = sum_i(K[j,k,tt], j)
+
+  # aggregate over both dimensions
+  Y: Y[tt]     = prod_i(K[j,k,tt]^w[k], j, k)
+
+  # mean and geometric mean
+  KA: KA[tt]   = mean_i(KT[k,tt], k)
+  KG: KG[tt]   = prod_i(KT[k,tt], k)^(1/count_i(k))
+
+  # share of capital type 1 in each sector
+  sh: sh[j,tt] = K[j,1,tt] / sum_i(K[j,k,tt], k)
+
+  # discounted sum of future aggregate output (index value used in expression)
+  PV: PV[tt]   = sum_i(disc^s * Y[tt+s], s = 0:4)
+
+  # nested reduce functions (inner ranges may depend on the indices of outer reduce functions)
+  Tri: Tri[tt] = sum_i(sum_i(K[j, k, tt], k = 1:j), j = 1:2)
+
+#-------------------------------------------------------------------------------
+
+calib:
+
+  delta[1] = 0.03
+  delta[2] = 0.035
+  Inv0[j]  = 0.4
+  w[k]     = 0.5 / count_i(k)
+  disc     = 0.98
+
+#-------------------------------------------------------------------------------
+
+startguess:
+
+  K0[j,k] = 12
+
+#-------------------------------------------------------------------------------
+
+run:
+
+  calib()
+
+  K[2,2,1] = K0[2,2]*0.95
+  K[1,1,1] = K0[1,1]*0.97
+
+  dynsolve()
+
+  # plot(1:tend, Y, type = "l")
+
+#######################

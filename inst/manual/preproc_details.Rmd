@@ -1,0 +1,753 @@
+`Rmod` comes with a pre-processor that can do manipulations to an `.Rmod` file 
+before it is thoroughly parsed and interpreted. The main purpose is to save the 
+programmer from repeatedly writing very similar code. 
+
+There are five types of pre-processing:
+
+- intermediate terms
+
+- aliasing
+
+- macro functions
+
+- control flow macros
+
+- code inclusion
+
+The types are listed in the reverse order in which they are applied to an `.Rmod` file.
+It might help to see how aliasing, control flow macros and macro functions have been handled for a 
+specific `.Rmod` file. This can be done by using `Addins -> Pre-process Rmod` (RStudio) or `Rmod commands -> Pre-process Rmod` (VS Code)
+or by running
+
+```{r, echo = FALSE}
+library(Rmod)
+
+```
+
+```{r, eval = FALSE}
+preprocRmod("my_model.Rmod")
+
+```
+
+Loop controls (e.g. `| j = 1:3`) and default dimensions are not a pre-processing step. Statements are
+only expanded over their cross-sectional indices after all pre-processing steps have been performed,
+i.e. after intermediate terms have been inserted. This holds for the `model` and the `calib` block alike.
+
+# Intermediate Terms
+
+Intermediate terms can be used in the `model` and the `calib` block, but they 
+are only valid within each corresponding block. An intermediate term is defined
+using the `:=` operator.
+
+```{rmod, eval = FALSE}
+model:
+
+  beta := 1 / (1 + rho)
+
+  Cons: Cons[tt+1] = beta*(1 + r[tt]) * Cons[tt]
+
+  # ...
+
+```
+
+A defined intermediate term is automatically inserted in all the corresponding 
+equations. It has to be a mathematical expression and is automatically wrapped
+inside parentheses before inserting. Intermediate terms can be defined in any order
+and can be nested. The following is valid in `Rmod`
+
+```{rmod, eval = FALSE}
+model:
+
+  term1 := term2 * 2
+
+  term2 := 1/term3
+
+  term3 := 1 - myparm
+
+  # ...
+
+```
+and equivalent to directly defining `term1 := 2/(1 - myparm)`.
+
+A typical use case in the `calib` block is to use number literals compactly
+right after each other, for example to set calibration targets:
+
+```{rmod, eval = FALSE}
+calib:
+  
+  laborshare  := 0.6
+  W0_target   := 2.0
+
+  # ...
+
+  capitalshare   = 1 - laborshare
+
+  # ...
+
+  psi: W0 = W0_target
+
+  # ...
+
+```  
+
+Intermediate terms can also contain indices. This is handy to create short-cuts 
+for functions without always writing all function arguments:
+
+```{rmod, eval = FALSE}
+model:
+
+  Y[tt] := Y(X1[tt], X2[tt], X3[tt])
+
+```
+
+An indexed intermediate term is only inserted where it appears with exactly the same index
+(here `Y[tt]`, but not `Y[tt+1]`). Loop controls are not allowed in the definition of an intermediate term,
+and each intermediate term can only be defined once.
+
+# Aliasing
+
+Intermediate terms are powerful but limited, in particular when using more involved
+user functions. Getting back to the previous example, if one also needs all partials
+of `Y()`, needs the function short-cut defined for `tt+1`, and also wants
+to use the function in the `calib` block, using intermediate terms quickly starts to
+become cumbersome.
+
+```{rmod, eval = FALSE}
+model:
+
+  Y[tt]    := Y(X1[tt], X2[tt], X3[tt])
+  Y_X1[tt] := Y_X1(X1[tt], X2[tt], X3[tt])
+  Y_X2[tt] := Y_X2(X1[tt], X2[tt], X3[tt])
+  Y_X3[tt] := Y_X3(X1[tt], X2[tt], X3[tt])
+
+  Y[tt+1]    := Y(X1[tt+1], X2[tt+1], X3[tt+1])
+  Y_X1[tt+1] := Y_X1(X1[tt+1], X2[tt+1], X3[tt+1])
+  Y_X2[tt+1] := Y_X2(X1[tt+1], X2[tt+1], X3[tt+1])
+  Y_X3[tt+1] := Y_X3(X1[tt+1], X2[tt+1], X3[tt+1])
+
+  # ...
+
+calib:
+
+  Y0    := Y(X10, X20, X30)
+  Y_X10 := Y_X1(X10, X20, X30)
+  Y_X20 := Y_X2(X10, X20, X30)
+  Y_X30 := Y_X3(X10, X20, X30)
+
+  # ...
+
+```
+
+Instead we can use aliasing, which allows us to make substitutions to the replacement
+terms themselves before they are inserted in the `model` and `calib` blocks. They
+have to be written in a separate `preproc` block. The example above can then be reduced
+to
+
+```{rmod, eval = FALSE}
+preproc:
+  
+  Y@x@s = Y@x(X1@s,X2@s,X3@s)     | @s = 0, [tt], [tt+1] | @x = , _X1, _X2, _X3
+
+  # ...
+
+```
+
+This will automatically create aliases of all combinations of `@s` and `@x` 
+replacements. The pipe operator `|` is used to separate replacement
+patterns. Each pattern is then replaced by each element of a comma-separated list.
+The replacements must only contain characters that will result in valid variable
+or function names. (Note: The parser runs after the pre-processor and will still catch 
+invalid code, but might fail to pinpoint the location in the original `Rmod` file.)
+Note that in contrast to intermediate terms, replacements defined
+in the `preproc` section are inserted in the `model` _and_ the `calib` block.
+
+The pre-processor could also simply be used to do a variable swap, for example
+
+```{rmod, eval = FALSE}
+preproc:
+  
+  K = Capital
+
+  # ...
+
+```
+
+In this case all instances of `K` in the `model` and `calib` block are swapped for
+`Capital`. The replacement pattern (left-hand side) always has to be a single word,
+while the replacement (right-hand side) could in principle be anything. Use `\s` as
+escape character for an intentional space (otherwise spaces are ignored). The characters
+`,`, `=`, and `:` can also be escaped accordingly `\,`, `\=`, and `\:`. Further, as
+the pre-processor runs before the parser each line in `preproc` is treated as a 
+separate statement. To use a multi-line statement one has to explicitly indicate
+this using `\n`, for example
+
+```{rmod, eval = FALSE}
+preproc:
+  
+  K = \n
+    Capital
+
+```
+
+::: {.callout-important}
+**Avoid simple replacement patterns**, especially if they are contained in the replacement itself.
+For example, a preproc statement `x = x2` is likely to fail as the pre-processor might do several runs through the code and `x` might end up being replaced by `x22` instead of the intended `x2`.
+It is therefore wise to use a special character (besides `@`) as indicator, e.g. `%x = x2`.
+:::
+
+# Macro Functions
+
+Macro functions are special functions (prefixed with `@`) that conveniently
+expand into multiple statements and therefore allow for particularly compact
+model writing. The functions typically take multiple arguments (some optional)
+and only exist in the pre-processor (and not in scope of R, hence, one cannot
+consult R's man pages, there is no auto-completion, etc.). The common use case is to
+save boiler-plate code when working with constant elasticity of substitution (CES)
+functions (or the Cobb-Douglas specialization).
+One can verify how a macro function is expanded by using `macrofunc_parse()`.
+Macro functions always cover all elements of the default dimensions from the `dim` block.
+Loop controls (e.g. `| j = 1:3`) after a macro function are ignored.
+
+## `@CESd` -- Demand Split
+
+`@CESd()` provides a CES demand split function to be used in the `model` block, which
+typically stems from an expenditure minimization problem. Let `X` be the aggregator 
+variable and `X1`, `X2` and `X3` the inputs. The CES function can have an arbitrary 
+finite number of inputs. Input variables are evaluated at the current time index `[tt]`.
+When calling, the aggregator is the first argument, followed 
+by all inputs, and then followed by optional arguments.
+
+```{rmod, eval = FALSE}
+model:
+
+  @CESd(X, X1, X2, X3, ...)
+```
+
+Optional arguments and their defaults:
+
+- `scale      = NULL`  : scale parameter in front of CES function
+
+- `explicit_p = T`     : export price index explicitly as its own variable
+
+- `eosname    = sig`   : elasticity of substitution prefix
+
+- `sharename  = share` : share name prefix
+
+- `pricename  = p`     : price name prefix
+
+- `nestCD     = T`     : nests Cobb-Douglas with if-clause
+
+- `timeshares = F`     : time varying shares
+
+- `ind        = NULL`  : cross-sectional indices
+
+- `ind_aggr   = NULL`  : cross-sectional indices of the aggregator (only with two variable arguments, see below)
+
+The optional cross-sectional indices are passed as follows `ind = i, j` and are applied to
+all inputs, shares, prices, and the elasticity of substitution.
+Note that unlike in base R functions, optional arguments always have to be called
+by name. An example:
+
+<!-- hard-coded output because of line breaks --> 
+```{r, eval = FALSE}
+macrofunc_parse("@CESd(x, x1, x2, x3, sharename = alpha, timeshares = T)")
+#> [1] "x1:x1[tt] = if (sigx == 1) alphax1[tt] * (px[tt]/px1[tt]) * x[tt] else alphax1[tt] * 
+#>     (px[tt]/px1[tt])^sigx * x[tt]"                                                  
+#> [2] "x2:x2[tt] = if (sigx == 1) alphax2[tt] * (px[tt]/px2[tt]) * x[tt] else alphax2[tt] * 
+#>     (px[tt]/px2[tt])^sigx * x[tt]"
+#> [3] "x3:x3[tt] = if (sigx == 1) alphax3[tt] * (px[tt]/px3[tt]) * x[tt] else alphax3[tt] * 
+#>     (px[tt]/px3[tt])^sigx * x[tt]"
+#> [4] "px:px[tt] = if (sigx == 1) px1[tt]^alphax1[tt] * px2[tt]^alphax2[tt] * px3[tt]^alphax3[tt]
+#>     else (alphax1[tt] * px1[tt]^(1 - sigx) + alphax2[tt] * px2[tt]^(1 - sigx) + alphax3[tt] * 
+#>     px3[tt]^(1 - sigx))^(1/(1 - sigx))"
+```
+
+An example with multidimensional inputs:
+
+```{r, eval = TRUE}
+macrofunc_parse("@CDd(Y, X1, X2, ind = j, sharename = a)")
+
+```
+
+### Aggregation over indexed elements
+
+If `@CESd()` is called with only two variables and the option `ind`, the aggregator
+is a CES aggregate over all indexed elements of the single input. For example,
+`@CESd(X, x, ind = j)` means `X = CES(x[1], x[2], ...)`. In this case the aggregator,
+its price, and the elasticity of substitution carry no cross-sectional index:
+
+```{r, eval = TRUE}
+macrofunc_parse("@CESd(X, x, ind = j)")
+
+```
+
+With several indices, e.g. `ind = j, k`, the aggregate is over all elements `x[j, k]`.
+To aggregate only over some of the indices, the cross-sectional indices of the aggregator
+(and of its price and elasticity of substitution) are passed with `ind_aggr`, which has to be
+a strict subset of `ind`. For example, `@CESd(X, x, ind = i, j, ind_aggr = i)` means
+`X[i] = CES(x[i, 1], x[i, 2], ...)`:
+
+```{r, eval = TRUE}
+macrofunc_parse("@CESd(X, x, ind = i, j, ind_aggr = i)")
+
+```
+
+## `@CESd_calib` -- Demand Split Calibration
+
+`@CESd_calib()` provides CES demand split functions to be used in the `calib` block.
+The arguments are quite similar to `@CESd` but there are some key differences.
+Variables are passed without indices. The target calibration shares are assigned
+to a variable using the `<-` operator. This can be a number or an intermediate
+term. One can omit the `<-` operator in which case a default name is used (that 
+can be adjusted using the `splitsharename` option). Note that options have to be
+consistently used in `@CESd()` and `@CESd_calib()`. For example, if one is called
+with `timeshares = T`, the other one has to be called the same way too.
+
+```{rmod, eval = FALSE}
+calib:
+
+  @CESd_calib(X, X1 <- X1share, X2 <- X2share, X3 <- X3share, ...)
+```
+
+Optional arguments and their defaults:
+
+- `eosname    = sig`   : elasticity of substitution prefix
+
+- `sharename  = share` : share name prefix
+
+- `splitsharename = share` : calibration target share postfix
+
+- `pricename  = p`     : price name prefix
+
+- `timeshares = F`     : time varying shares
+
+- `ind        = NULL`  : cross-sectional indices
+
+- `ind_aggr   = NULL`  : cross-sectional indices of the aggregator (only with two variable arguments)
+
+Again, let us look at an example. Now share parameters are calibrated such that
+70% of expenditure on `z` is spent on input `zA` and 30% is spent on `zB`:
+
+```{r, eval = TRUE}
+macrofunc_parse("@CESd_calib(z, zA <- 0.7, zB <- 0.3, pricename = P)")
+
+```
+
+The aggregation over indexed elements (see `@CESd`) works the same way. The target
+expenditure shares are then typically not passed with `<-` but assigned separately
+to the default name, e.g. `xshare[1] = 0.2`, `xshare[2] = 0.3`, ...:
+
+```{r, eval = TRUE}
+macrofunc_parse("@CESd_calib(X, x, ind = i, j, ind_aggr = i)")
+
+```
+
+A constant target value (e.g. `x <- 1`) implies equal expenditure shares.
+
+## `@CESf` -- CES Function
+
+`@CESf()` provides functions in the `func` block, which are related to a 
+maximization problem where inputs and outputs are related by a CES function.
+
+```{rmod, eval = FALSE}
+func:
+
+  @CESf(OUTPUT, INPUT1, INPUT2, ...)
+```
+
+Optional arguments and their defaults:
+
+- `scale      = NULL`  : scale parameter in front of CES function as additional 1st argument
+
+- `eosname    = sig`   : elasticity of substitution prefix
+
+- `sharename  = share` : share name prefix
+
+- `nestCD     = T`     : nests Cobb-Douglas with if-clause, `sigOUTPUT` can be set to `1.0`
+
+- `timeshares = F`     : time varying shares
+
+- `ind        = NULL`  : cross-sectional indices
+
+- `partials   = T`     : automatically adds partial derivative functions for all arguments
+
+- `noalias    = F`     : do not create aliases for the function and its partials
+
+The `ind` argument can be passed multiple times to create aliases for several index
+versions. This is useful if, e.g. in input-output models, the same function is used with
+different indices: `@CESf(Y, K, L, ind = j, ind = i)` creates aliases for `Y[j,tt]` and
+`Y[i,tt]` (and so on), and `ind = j, k, ind = i, k` for `Y[j,k,tt]` and `Y[i,k,tt]`.
+`@CESd`, `@CESd_calib`, and `@CESf_calib` only use the first `ind` argument and ignore further ones.
+
+An example would be
+
+<!-- hard-coded output because of line breaks --> 
+```{r, eval = FALSE}
+macrofunc_parse("@CESf(Y, K, L, scale = TFP, sharename = alpha)")
+#> [1] "Y = function(TFP, K, L) if (sigY == 1) TFP * K^alphaK * L^alphaL/(alphaK^alphaK * alphaL^alphaL)
+#>     else TFP * (alphaK^(1/sigY) * K^((sigY - 1)/sigY) + alphaL^(1/sigY) * L^((sigY - 1)/sigY))
+#>     ^(sigY/(sigY - 1))"
+#> [2] "Y_K = partial(Y, K)"
+#> [3] "Y_L = partial(Y, L)"
+#> attr(,"preproc")
+#> [1] "Y@x@s = Y@x(TFP@s, K@s, L@s) | @s = 0, [tt], [tt+1] | @x = , _K, _L"
+
+```
+
+## `@CESf_calib` -- CES Function Calibration
+
+`@CESf_calib()` provides the corresponding functions of `@CESf()` for the `calib`
+block.
+
+```{rmod, eval = FALSE}
+calib:
+
+  @CESf_calib(OUTPUT, INPUT1 <- INPUT1share, INPUT2 <- INPUT2share, ...)
+```
+
+or alternatively when relying on default naming
+
+```{rmod, eval = FALSE}
+calib:
+  
+  incshareINPUT1 := INPUT1share
+  incshareINPUT2 := INPUT2share
+
+  @CESf_calib(OUTPUT, INPUT1, INPUT2, ...)
+```
+
+Optional arguments and their defaults:
+
+- `eosname    = sig`   : elasticity of substitution prefix
+
+- `sharename  = share` : share name prefix
+
+- `incsharename = incshare`: income share name prefix
+
+- `targetname = _target` : target name postfix
+
+- `timeshares = F`     : time varying shares
+
+- `ind        = NULL`  : cross-sectional indices
+
+- `aggtarget = F`      : construct a target for the aggregator variable
+
+An example would be
+
+```{r, eval = TRUE}
+macrofunc_parse("@CESf_calib(Y, K <- 0.3, L <- 1 - 0.3, scale = TFP, sharename = alpha)")
+
+```
+
+or even more compact with intermediate terms `incshareK := 0.3` and 
+`incshareL := 1 - incshareK` defined in the `calib` block
+
+```{r, eval = TRUE}
+macrofunc_parse("@CESf_calib(Y, K, L, scale = TFP, sharename = alpha)")
+```
+
+In case of a Cobb-Douglas specialization (see next section) defining `X_target` is superfluous as `incshareX` pins down the share parameters directly.
+
+## `@CD...` -- Cobb-Douglas Specialization
+
+Instead of `@CESd`, `@CESd_calib`, `@CESf`, and `@CESf_calib` one can use the specialized Cobb-Douglas functions
+`@CDd`, `@CDd_calib`, `@CDf`, and `@CDf_calib`, which implicitly use an elasticity of substitution of 1.
+They take the same arguments as their CES counterparts, but with no use for the arguments `eosname` and `nestCD`.
+
+```{r, eval = TRUE}
+macrofunc_parse("@CDf(Y, K, L, scale = TFP, sharename = alpha)")
+```
+
+# Control Flow Macros
+
+Control flow macros are control flow statements that are evaluated before the 
+individual `Rmod` blocks are interpreted (except for the `prerun` block; see below).
+This can be useful to nest different model specifications in a single model file,
+where many equations are unchanged except for a few (e.g. an open and closed 
+economy specification in the same `Rmod` file). There are two types of control
+flow macros: `@IF` and `@FOR`.
+
+## `@IF` -- The IF/ELSE Control Flow
+
+The first control flow macro is `@IF`:
+
+```{rmod, eval = FALSE}
+  @IF (myoption == 1)
+
+    # option 1 specification
+    
+  @ELSEIF (myoption == 2)
+    
+    # option 2 specification
+
+  @ELSE
+
+    # other specifications
+
+  @ENDIF
+
+```
+
+
+::: {.callout-warning}
+**Control flow macros are not regular `Rmod` statements** and therefore are not terminated by a semi-colon but have to be followed by a line break.
+`@ELSEIF` (more than one possible) and `@ELSE` (at most one) are optional, while `@ENDIF` is mandatory.
+:::
+
+The condition that is tested, e.g. `myoption == 1`, has to
+be evaluatable during the compilation of the `Rmod` file. That means that in this
+example `myoption` cannot be a model variable or parameter. In this case `myoption`
+has to exist in the calling environment. Alternatively, one can define (R) variables
+in a `prerun` block that is evaluated by `Rmod` before it checks the `@IF` conditions
+
+```{rmod, eval = FALSE}
+prerun:
+  
+  myoption = 1
+
+model:
+  
+  # ...
+
+```
+
+Note that regular `if/else` control flows can also be used in `Rmod`, but for a 
+different purpose, namely within a statement.
+
+```{rmod, eval = FALSE}
+model:
+  
+  Y: Y[tt] = if (rho == 0) K[tt]^alpha * L[tt]^(1 - alpha) else (alpha * K[tt]^rho + L[tt]^rho)^(1/rho)
+
+  # ...
+
+calib:
+  
+  rho = 0.5
+
+  # ...
+
+```
+
+A similar conditional specification could be used in the definition of a user
+function. In contrast to a macro `@IF`, here both branches of the `if ()` remain
+part of the model (unless the parameter is defined as constant, i.e. `rho | const = 0.5`).
+
+To summarize, `if()` is used inside a statement, while `@IF` can be used to change
+the model system (activate/deactivate parts of the model specification). Control flow
+macros therefore can be used in all blocks of an `Rmod` file except the `prerun`
+block.
+
+## `@FOR` -- The FOR Loop Control Flow
+
+The `@FOR` loop will simply repeat the statement (ended with `@ENDFOR`) and replace
+a replacement pattern `@[small letters]` (REGEX: `@[a-z]+`) with each item of the
+given character list (separated by commas). For example,
+
+```{rmod, eval = FALSE}
+@FOR (@s = A, B, C)
+
+  Cons@s: Cons@s[tt+1] = betta*(1 + r[tt]) * Cons@s[tt]  
+
+@ENDFOR
+
+
+```
+
+will simply create
+
+```{rmod, eval = FALSE}
+  ConsA: ConsA[tt+1] = betta*(1 + r[tt]) * ConsA[tt] 
+  ConsB: ConsB[tt+1] = betta*(1 + r[tt]) * ConsB[tt]
+  ConsC: ConsC[tt+1] = betta*(1 + r[tt]) * ConsC[tt]
+
+```
+
+In addition, `@FOR` also supports integer ranges like `@FOR (@s = 1:5)` or
+more complex ranges such as `@FOR (@s = 1:3, 5, 7:10)`, i.e. all integers from 1 to
+10, skipping 4 and 6.
+Note that it often makes sense to use multi-dimensional variables in these cases
+instead. Rmod has built-in syntactic sugar for duplicating single statements.
+
+```{rmod, eval = FALSE}
+  Cons@s: Cons@s[tt+1] = betta*(1 + r[tt]) * Cons@s[tt] | @s = A, B, C 
+
+```
+
+is equivalent to the code in the previous example.
+
+### Chained `@FOR` Loops
+
+Multiple loop variables can be chained using the pipe operator `|` to create a
+Cartesian product of all combinations:
+
+```{rmod, eval = FALSE}
+@FOR(@s = A, B, C | @w = x, y)
+  X@s@w: X@s@w[tt] = Y@w * Z@s[tt]
+@ENDFOR
+
+```
+
+This expands to 6 statements (3 × 2 = 6):
+
+```{rmod, eval = FALSE}
+  XAx: XAx[tt] = Yx * ZA[tt]
+  XAy: XAy[tt] = Yy * ZA[tt]
+  XBx: XBx[tt] = Yx * ZB[tt]
+  XBy: XBy[tt] = Yy * ZB[tt]
+  XCx: XCx[tt] = Yx * ZC[tt]
+  XCy: XCy[tt] = Yy * ZC[tt]
+
+```
+
+Using syntactic sugar this could again be inlined as follows:
+
+```{rmod, eval = FALSE}
+  X@s@w: X@s@w[tt] = Y@w * Z@s[tt] | @s = A, B, C | @w = x, y
+
+```
+
+### Nested `@FOR` Loops
+
+`@FOR` loops can be nested to arbitrary depth. Pattern names must be unique 
+across nesting levels (i.e., an inner loop cannot reuse a pattern name from an 
+outer loop). Nested loops can be combined with chained loop variables.
+
+# `@INCLUDE` -- Code Inclusion
+
+The very first pre-processing step is code inclusion which occurs right after the Rmod file
+is read even before blocks are identified. The macro `@INCLUDE(...)` includes code from another
+Rmod file as if it was copy-pasted at this location. Use cases are to split a more complex
+model into several files, to easily reuse some model parts, or to combine the same model with
+different run blocks (ergo applications). (Note: A more natural way of achieving the latter is to call
+`compileRmod(..., run = FALSE)` from an R script and define the application in that script.
+For repeated use one should also consider compiling the model once and permanently write it to disk
+or even to an R package.) Remember that Rmod blocks can be split which helps distribute a model over
+several files. Pass the file name as a string.
+
+```{rmod, eval = FALSE}
+  @INCLUDE("parts/mymodel_part2.Rmod")   # relative path in quotes
+  @INCLUDE('~/parts/mymodel_part3.Rmod') # absolute path in single quotes
+
+```
+
+# The Pre-Processor in Action
+
+Let us look at a simple model file, first without using the pre-processor and 
+then heavily relying on it.
+
+```{rmod, eval = FALSE}
+# Simple RBC model without pre-processing
+
+model:
+
+  pL: Y_L(TFP[tt],K[tt],L[tt]) = pL[tt]
+
+  pK: Y_K(TFP[tt],K[tt],L[tt]) = pK[tt]
+
+  r: pK[tt] = r[tt] + delta
+
+  Cons: U_C(Cons[tt],L[tt])/U_C(Cons[tt+1],L[tt+1]) = betta*(1 + r[tt+1])
+
+  K|predet: K[tt+1] = Y(TFP[tt],K[tt],L[tt]) - Cons[tt] + (1-delta)*K[tt]
+
+  L: -U_L(Cons[tt],L[tt])/U_C(Cons[tt],L[tt]) = pL[tt]
+
+  GDP: GDP[tt] = Y(TFP[tt],K[tt],L[tt])
+
+#-------------------------------------------------------------------------------
+
+func:
+
+  Y   = function(TFP, K, L) TFP * K^alphaK * L^alphaL / (alphaK^alphaK * alphaL^alphaL)
+  Y_L = partial(Y, L)
+  Y_K = partial(Y, K)
+
+  U   = function(Cons, L) (Cons^(1-1/sigC) - 1) / (1-1/sigC) - psi * L^(1+sigL)/(1+sigL)
+  U_C = partial(U, Cons)
+  U_L = partial(U, L)
+
+#-------------------------------------------------------------------------------
+
+calib:
+
+  betta  = 0.99
+  alphaK = 0.35
+  alphaL = 1 - alphaK
+  sigC   = 0.9
+  sigL   = 1.0
+
+  TFP0:   GDP0 = 1.0
+  delta:  K0 * delta/GDP0 = 0.2
+  psi:    pL0 = 2.0
+
+```
+
+
+```{rmod, eval = FALSE}
+# Simple RBC model with pre-processing
+
+model:
+
+  pL: Y_L[tt] = pL[tt]
+
+  pK: Y_K[tt] = pK[tt]
+
+  r: pK[tt] = r[tt] + delta
+
+  Cons: U_C[tt]/U_C[tt+1] = betta*(1 + r[tt+1])
+
+  K|predet: K[tt+1] = Y[tt] - Cons[tt] + (1-delta)*K[tt]
+
+  L: -U_L[tt]/U_C[tt] = pL[tt]
+
+  GDP: GDP[tt] = Y[tt]
+
+#-------------------------------------------------------------------------------
+
+func:
+
+  @CESf(Y, K, L, scale = TFP)
+
+  U   = function(Cons,L) (Cons^(1-1/sigC) - 1) / (1-1/sigC) - psi * L^(1+sigL) / (1+sigL)
+  U_C = partial(U,Cons)
+  U_L = partial(U,L)
+
+#-------------------------------------------------------------------------------
+
+preproc:
+
+  U@x@s = U@x(Cons@s,L@s)           | @s = 0, [tt], [tt+1] | @x = , _C, _L
+
+#-------------------------------------------------------------------------------
+
+calib:
+
+  GDP_target  := 1.0
+  pL_target   := 2.0
+  incshareK   := 0.35
+  Inv_target  := 0.2 * GDP_target
+
+  incshareL  := 1 - incshareK
+  L_target   := GDP_target * incshareL/pL_target
+  K_target   := GDP_target * incshareK/pK0
+
+  betta  = 0.99
+  sigC   = 0.9
+  sigL   = 1.0
+  sigY | const   = 1.0 # this nests the Cobb-Douglas case
+
+  TFP0:   GDP0 = GDP_target
+  delta:  K0*delta = Inv_target
+  psi:    L0   = L_target
+
+  @CESf_calib(Y, K, L)
+
+```
+
+The `model` block is now easier to read, while at the same time the `calib` 
+block is somewhat longer. The advantage of compact model writing using the pre-processor
+becomes more apparent the more complicated a model is. In addition, the
+second version has the advantage that changing the functional form from a Cobb-Douglas to a
+CES-production function is as easy as setting `sigY` to a value unequal to `1.0`.
+

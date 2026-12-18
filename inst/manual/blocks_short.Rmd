@@ -1,0 +1,23 @@
+# What Rmod Block Keywords Are Available?
+
+A block starts with a keyword followed by a colon `:` and a line break.
+
+```{rmod, eval = FALSE}
+keyword:
+  some_code()
+
+```
+
+The following block keywords are available:
+
+* `model` - contains model equations and endogenous variable declarations
+* `calib` - contains exogenous variable declarations and calibration targets
+* `startguess` (optional) - for providing initial guesses for the numerical solver for calibration
+* `func` (optional) - contains user-defined functions
+* `preproc` (optional) - defines aliases for more compact writing
+* `dim` (optional) - defines the dimensions of variables
+* `option` (optional) - changes options right in the Rmod file
+* `run` (optional) - code that is executed after a model is compiled
+* `prerun` (optional) - code that is executed before a model is compiled
+
+See the vignette on the Rmod blocks in detail (`vignette("blocks", package = "Rmod")`) for more information.

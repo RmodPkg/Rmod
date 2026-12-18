@@ -1,0 +1,22 @@
+---
+title: "Multi-Dimensional Variables"
+output:
+  rmarkdown::html_vignette:
+    css: [callout.css, headings.css]
+vignette: >
+  %\VignetteIndexEntry{Multi-Dimensional Variables}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+library(Rmod)
+```
+
+```{r, child = system.file(file.path("manual", "multidim_details.Rmd"), package = "Rmod")}
+```
+

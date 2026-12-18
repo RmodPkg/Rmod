@@ -1,0 +1,21 @@
+
+```{r, child='variables.Rmd'}
+```
+
+```{r, child='grammar.Rmd'}
+```
+
+```{r, child='blocks_short.Rmd'}
+```
+
+```{r, child='simpleRmod.Rmd'}
+```
+
+```{r, child='Rmodobj.Rmd'}
+```
+
+```{r, child='output.Rmd'}
+```
+
+```{r, child='reset.Rmd'}
+```
