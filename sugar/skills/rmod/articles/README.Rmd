@@ -29,17 +29,18 @@ transition paths. Optionally, it can bundle this code into an R package for repe
 You can install Rmod like so:
 
 <!-- 
-# or
-install.packages(
-  "Rmod",
-  repos = c("https://rmodpkg.r-universe.dev", "https://cloud.r-project.org")
+# Install the latest release version
+remotes::install_github("RmodPkg/Rmod@v0.3.0", dependencies = TRUE)
 ) -->
 
 ``` {r eval = FALSE}
-# Download latest release version
-remotes::install_github("RmodPkg/Rmod@v0.3.0", dependencies = TRUE)
+# Install the latest release version
+install.packages(
+  "Rmod",
+  repos = c("https://rmodpkg.r-universe.dev", "https://cloud.r-project.org"),
+  dependencies = TRUE)
 
-# Download current development version
+# Install the current development version
 remotes::install_github("RmodPkg/Rmod", dependencies = TRUE)
 
 ```
@@ -47,7 +48,7 @@ remotes::install_github("RmodPkg/Rmod", dependencies = TRUE)
 For dependencies and recommended packages see the `DESCRIPTION` file.^[Using `dependencies = TRUE` will in addition also install the dependencies listed in the `Suggests` field.] Compiling
 Rmod files using C++ requires a compiler with (at least) C++17 support.^[Windows users should have Rtools installed.]
 
-An (optional) [extension](https://github.com/RmodPkg/vscode-Rmod) for VS Code and Positron is available in Visual Studio Marketplace and Open VSX (search in-app for "Rmod"). 
+An (optional) [extension](https://github.com/RmodPkg/vscode-Rmod) for VS Code and Positron is available in [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=RmodPkg.vscode-Rmod) and [Open VSX](https://open-vsx.org/extension/RmodPkg/vscode-Rmod) (search in-app for "Rmod").
 
 ## An Example
 
@@ -218,7 +219,7 @@ Rmod is still in continuous development and not all targeted features have been 
 - [X] Run-time conditional branching
 - [X] Occasionally binding constraints [*experimental*]
 - [X] Stochastic shocks via extended path
-- [X] Multi-dimensional variables [*basic*]
+- [X] Multi-dimensional variables
 - [X] Asymmetric multi-dimensional variable definitions
 - [X] Reduce functions for multi-dimensional variables
 - [X] Handle integrals and partial expectations

@@ -14,17 +14,18 @@ package for repeated use.
 You can install Rmod like so:
 
 <!-- 
-# or
-install.packages(
-  "Rmod",
-  repos = c("https://rmodpkg.r-universe.dev", "https://cloud.r-project.org")
+# Install the latest release version
+remotes::install_github("RmodPkg/Rmod@v0.3.0", dependencies = TRUE)
 ) -->
 
 ``` r
-# Download latest release version
-remotes::install_github("RmodPkg/Rmod@v0.3.0", dependencies = TRUE)
+# Install the latest release version
+install.packages(
+  "Rmod",
+  repos = c("https://rmodpkg.r-universe.dev", "https://cloud.r-project.org"),
+  dependencies = TRUE)
 
-# Download current development version
+# Install the current development version
 remotes::install_github("RmodPkg/Rmod", dependencies = TRUE)
 ```
 
@@ -33,7 +34,9 @@ file.[^1] Compiling Rmod files using C++ requires a compiler with (at
 least) C++17 support.[^2]
 
 An (optional) [extension](https://github.com/RmodPkg/vscode-Rmod) for VS
-Code and Positron is available in Visual Studio Marketplace and Open VSX
+Code and Positron is available in [Visual Studio
+Marketplace](https://marketplace.visualstudio.com/items?itemName=RmodPkg.vscode-Rmod)
+and [Open VSX](https://open-vsx.org/extension/RmodPkg/vscode-Rmod)
 (search in-app for “Rmod”).
 
 ## An Example
@@ -220,7 +223,7 @@ have been fully implemented yet.
 - [x] Run-time conditional branching
 - [x] Occasionally binding constraints \[*experimental*\]
 - [x] Stochastic shocks via extended path
-- [x] Multi-dimensional variables \[*basic*\]
+- [x] Multi-dimensional variables
 - [x] Asymmetric multi-dimensional variable definitions
 - [x] Reduce functions for multi-dimensional variables
 - [x] Handle integrals and partial expectations

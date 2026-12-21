@@ -37,4 +37,5 @@
 !inst/pdfs/.*\.pdf$
 ^inst/precomplib/.*\.(a|lib|pch|gch)$
 ^Makefile$
-^.gitlab-ci.yml$
+^\.r-library$
+^\.gitlab-ci\.yml$

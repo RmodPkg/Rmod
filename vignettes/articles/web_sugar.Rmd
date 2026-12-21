@@ -31,10 +31,11 @@ because RStudio hard-codes syntax highlighting and does not allow it to be exten
 ## VS Code/Positron
 
 An extension for VS Code and Positron is available as a separate [repository](https://github.com/RmodPkg/vscode-Rmod).
-Use "Extensions" -> "..." -> "Install from VSIX..." to install `vscode-Rmod-x.x.x.vsix`.
+It can be installed from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=RmodPkg.vscode-Rmod) or [Open VSX](https://open-vsx.org/extension/RmodPkg/vscode-Rmod) (search in-app for "Rmod").
+For manual installation download the vsix bundle [here](https://github.com/RmodPkg/vscode-Rmod/releases) and use "Extensions" -> "..." -> "Install from VSIX..." and select `vscode-Rmod-x.x.x.vsix`.
 The extension provides syntax highlighting for Rmod files and UI buttons
 for compiling, pre-processing, or loading Rmod models.
-This requires the official R extension for Visual Studio Code.
+In VS Code you will need the official R extension in addition.
 
 # Syntax Highlighting for Editors
 
