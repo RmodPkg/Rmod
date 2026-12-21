@@ -33,6 +33,24 @@
 NULL
 
 
+# returns build metadata used to detect outdated precompiled files
+precomp_meta = function() {
+  return(list(
+    R         = paste0(R.version[["major"]], ".", R.version[["minor"]]),
+    RcppEigen = as.character(packageVersion("RcppEigen")),
+    Rcpp      = as.character(packageVersion("Rcpp")),
+    Rmod      = as.character(packageVersion("Rmod")),
+    CXX       = getMake("CXX")
+  ))
+}
+
+# checks whether a precompiled file's saved metadata matches the current environment
+precomp_is_current = function(metafile) {
+  if (!file.exists(metafile)) return(FALSE)
+  saved = tryCatch(readRDS(metafile), error = function(e) NULL)
+  return(identical(saved, precomp_meta()))
+}
+
 #' @rdname precompile
 #' @export
 precompile = function(clear = FALSE) {
@@ -54,6 +72,7 @@ precompile_header = function(clear = FALSE) {
   if (clear) {
     unlink(file.path(loc, "RcppEigenInclude.h.gch")) # g++
     unlink(file.path(loc, "RcppEigenInclude.h.pch")) # clang++
+    unlink(file.path(loc, "pch_meta.rds"))
     message("Precompiled header removed from ", loc, ". Run 'precompile_header()' to recreate.\n")
     return(invisible(NULL))
   }
@@ -121,9 +140,10 @@ precompile_header = function(clear = FALSE) {
     return(invisible(NULL))
   }
 
-  exit_copy = file.copy(from = file.path(rmodtmpdir, paste0("RcppEigenInclude.h", PCH_EXT)), to = file.path(system.file("precomplib", package = "Rmod")), overwrite = TRUE) # returns TRUE if success
+  exit_copy = file.copy(from = file.path(rmodtmpdir, paste0("RcppEigenInclude.h", PCH_EXT)), to = loc, overwrite = TRUE) # returns TRUE if success
 
   if (exit_copy) {
+    saveRDS(precomp_meta(), file.path(loc, "pch_meta.rds"))
     cli::cli_alert_success("Installed precompiled header file to Rmod installation. Use 'precompile_header(clear = TRUE)' to remove again.")
   } else {
     cli::cli_alert_danger("Installing precompiled header file to Rmod installation failed!")
@@ -145,6 +165,7 @@ precompile_staticlib = function(clear = FALSE) {
 
   if (clear) {
     unlink(lib_loc)
+    unlink(file.path(loc, "librmod_meta.rds"))
     message("Static library removed from ", lib_loc, ". Run 'precompile_staticlib()' to recreate.\n")
     return(invisible(NULL))
   }
@@ -216,9 +237,10 @@ precompile_staticlib = function(clear = FALSE) {
     return(invisible(NULL))
   }
 
-  exit_copy = file.copy(from = file.path(rmodtmpdir, paste0("librmod", STATICLIB_EXT)), to = file.path(system.file("precomplib", package = "Rmod")), overwrite = TRUE) # returns TRUE if success
+  exit_copy = file.copy(from = file.path(rmodtmpdir, paste0("librmod", STATICLIB_EXT)), to = loc, overwrite = TRUE) # returns TRUE if success
 
   if (exit_copy) {
+    saveRDS(precomp_meta(), file.path(loc, "librmod_meta.rds"))
     cli::cli_alert_success("Installed static library to Rmod installation. Use 'precompile_staticlib(clear = TRUE)' to remove again.")
   } else {
     cli::cli_alert_danger("Installing compiled static library to Rmod installation failed!")

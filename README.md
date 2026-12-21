@@ -3,6 +3,8 @@
 
 <!-- badges: start -->
 
+[![Rmod status
+badge](https://rmodpkg.r-universe.dev/Rmod/badges/version)](https://rmodpkg.r-universe.dev/Rmod)
 [![R-CMD-check](https://github.com/RmodPkg/Rmod/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/RmodPkg/Rmod/actions/workflows/R-CMD-check.yaml)
 [![Windows-OpenMP-check](https://github.com/RmodPkg/Rmod/actions/workflows/windows-openmp.yaml/badge.svg)](https://github.com/RmodPkg/Rmod/actions/workflows/windows-openmp.yaml)
 [![macOS-OpenMP-check](https://github.com/RmodPkg/Rmod/actions/workflows/macos-openmp.yaml/badge.svg)](https://github.com/RmodPkg/Rmod/actions/workflows/macos-openmp.yaml)

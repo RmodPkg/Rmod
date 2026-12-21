@@ -1,7 +1,7 @@
 Package: Rmod
 Type: Package
 Title: Solve Dynamic Models in Discrete Time
-Version: 0.3.0.9000
+Version: 0.3.1
 Authors@R: 
     person("Philip", "Schuster", email = "philschus.dev@gmail.com", role = c("aut", "cre"))
 Description: Solve dynamic models specified in a 

@@ -61,7 +61,7 @@ inline double integrate(F&& f, const double a, const double b) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Automatic differentiation (Eigen::AutoDiffScalar)
 
-#ifdef EIGEN_AUTODIFF_MODULE
+#if defined(EIGEN_AUTODIFF_MODULE) || defined(EIGEN_AUTODIFF_MODULE_H)
 
 namespace quad {
 
@@ -191,7 +191,7 @@ inline quad::ad_type integrate_ad(F&& f, const L& lb, const U& ub, const Args&..
   return quad::ad_type(val, der);
 }
 
-#endif  // EIGEN_AUTODIFF_MODULE
+#endif  // defined(EIGEN_AUTODIFF_MODULE) || defined(EIGEN_AUTODIFF_MODULE_H)
 
 }  // namespace Rmod
 

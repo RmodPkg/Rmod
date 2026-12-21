@@ -35,7 +35,7 @@
 ^inst/tinytest/helper_full.*$
 ^inst/pdfs$
 !inst/pdfs/.*\.pdf$
-^inst/precomplib/.*\.(a|lib|pch|gch)$
+^inst/precomplib/.*\.(a|lib|pch|gch|rds)$
 ^Makefile$
 ^\.r-library$
 ^\.gitlab-ci\.yml$

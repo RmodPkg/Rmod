@@ -617,20 +617,26 @@ Rmodobj2mem = function(Rmodobj, cpp = FALSE, standalone = FALSE, verbose, envir)
 check_rcpp_deps = function(action) {
   if (!requireNamespace("Rcpp", quietly = TRUE) ||
       !requireNamespace("RcppEigen", quietly = TRUE) ||
-      !compare_versions(utils::packageDescription("RcppEigen")$Version, "0.3.4")) {
+      packageVersion("RcppEigen") < "0.3.4") {
     stoperr("dependencies", paste0(action, " requires the 'Rcpp' and the 'RcppEigen (>=0.3.4)' packages!\n"))
   }
 }
 
 # determines whether the precompiled static Rmod library can be used
 resolve_librmod = function(standalone, verbose = TRUE) {
-  use_librmod = !standalone
+  if (standalone) return(FALSE)
+
+  loc     = system.file("precomplib", package = "Rmod")
   libname = if (Sys.info()["sysname"] == "Windows") "librmod.lib" else "librmod.a"
-  if (use_librmod && !file.exists(file.path(system.file(package = "Rmod"), "precomplib", libname))) {
+  if (!file.exists(file.path(loc, libname))) {
     if (verbose) cli::cli_alert_info("No precompiled Rmod library found [to generate run 'precompile()'].")
-    use_librmod = FALSE
+    return(FALSE)
   }
-  return(use_librmod)
+  if (!precomp_is_current(file.path(loc, "librmod_meta.rds"))) {
+    if (verbose) cli::cli_alert_warning("Precompiled Rmod library is outdated and will be ignored [re-run 'precompile()' to update].")
+    return(FALSE)
+  }
+  return(TRUE)
 }
 
 # collects C++ headers, function bodies, and Boost dependency metadata for an Rmod object
@@ -732,6 +738,7 @@ Rmodobj2cpp_onthefly = function(Rmodobj, standalone = FALSE, verbose, envir) {
 
   check_rcpp_deps("Compiling a model to C++")
   use_librmod = resolve_librmod(standalone, verbose = verbose)
+  pch_flag    = if (!standalone) pchavailable(verbose = verbose) else ""
 
   text_cpp_compiling = paste0("{cli::symbol$arrow_right} Compiling C++ code", if (use_librmod) " using precompiled library", " ...")
   text_cpp_done      = paste0("Compiled C++ code", if (use_librmod) " using precompiled library", ".")
@@ -753,7 +760,7 @@ Rmodobj2cpp_onthefly = function(Rmodobj, standalone = FALSE, verbose, envir) {
     })
   setwd(srcpath)
 
-  Sys.setenv("PKG_CXXFLAGS" = paste("$(SHLIB_OPENMP_CXXFLAGS)", getwflags(), pchavailable()))
+  Sys.setenv("PKG_CXXFLAGS" = paste("$(SHLIB_OPENMP_CXXFLAGS)", getwflags(), pch_flag))
   if (!use_librmod) {
     Sys.setenv("PKG_LIBS" = "$(SHLIB_OPENMP_CXXFLAGS)")
   } else {
@@ -949,12 +956,12 @@ Rmodobj2files = function(Rmodobj, writepath, standalone = TRUE, backup = TRUE, c
 # write all relevant data from Rmod-object to cpp files
 Rmodobj2Rcpppkg = function(Rmodobj, writepath, standalone = FALSE, backup = TRUE, noinstall = FALSE, verbose = TRUE) {
 
+  check_rcpp_deps("Creating an Rcpp package")
+
   use_pch     = !standalone
   use_librmod = resolve_librmod(standalone, verbose = verbose)
 
   pkgname = strrepl(Rmodobj$file$modname, "(_|\\.)*", "") %+% "cpp"
-
-  check_rcpp_deps("Creating an Rcpp package")
 
   # write all R-files into the package structure
   Rmodobj2files(Rmodobj, writepath, standalone = standalone, backup = backup, cpp = TRUE, verbose = verbose)
@@ -1028,7 +1035,7 @@ Rmodobj2Rcpppkg = function(Rmodobj, writepath, standalone = FALSE, backup = TRUE
   makevars = Pkg_resources[["Makevars"]]
 
   if (use_pch) {
-    makevars = "PCH_INCLUDE = " %+% pchavailable() %+% "\n" %+% makevars
+    makevars = "PCH_INCLUDE = " %+% pchavailable(verbose = verbose) %+% "\n" %+% makevars
   }
 
   if (use_librmod) {
@@ -1120,23 +1127,27 @@ Rmodnamespace = function(stringvec) {
 }
 
 # checks if a precompiled header compatible with the current C++ compiler exists
-pchavailable = function() {
+pchavailable = function(verbose = TRUE) {
 
-  CXX         = getMake("CXX")
+  CXX = getMake("CXX")
 
   if (grepl("\\bg\\+\\+", CXX)) {
-    PCH_EXT   = ".gch"
+    PCH_EXT = ".gch"
   } else if (grepl("\\bclang\\+\\+", CXX)) {
-    PCH_EXT   = ".pch"
+    PCH_EXT = ".pch"
   } else {
     return("")
   }
 
-  if (file.exists(file.path(system.file("precomplib", package = "Rmod"), paste0("RcppEigenInclude.h", PCH_EXT)))) {
-    return(paste0("-include ", shQuote(file.path(system.file("precomplib", package = "Rmod"), "RcppEigenInclude.h")), " -Winvalid-pch"))
-  } else {
+  loc = system.file("precomplib", package = "Rmod")
+  if (!file.exists(file.path(loc, paste0("RcppEigenInclude.h", PCH_EXT)))) {
     return("")
   }
+  if (!precomp_is_current(file.path(loc, "pch_meta.rds"))) {
+    if (verbose) cli::cli_alert_warning("Precompiled header is outdated and will be ignored [re-run 'precompile()' to update].")
+    return("")
+  }
+  return(paste0("-include ", shQuote(file.path(loc, "RcppEigenInclude.h")), " -Winvalid-pch"))
 
 }
 

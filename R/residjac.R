@@ -162,11 +162,7 @@ genresjacfunc = function(Rmodobj, type = "", usetempterms = TRUE, use.ad = FALSE
 
   textend = "\t" %+% blanks("attr(.resid,\"jac\")", 25) %+% " = .jac\n\n\t}"
 
-  if (use.ad) {
-    text = c(ftext, gen_text, textend, "", text)
-  } else {
-    text = c(ftext, text, gen_text, textend)
-  }
+  text = c(ftext, text, gen_text, textend)
 
   text = c(text, "\n\treturn(.resid)\n}\n")
 

@@ -10,7 +10,7 @@ This document provides essential information for agentic coding assistants worki
 - **Build System**: R package standard with devtools workflow
 - **Documentation**: roxygen2 (7.3.3), pkgdown
 - **Testing**: tinytest
-- **Current Coverage**: 90.16% (as of 2026-12-18)
+- **Current Coverage**: 89.94% (as of 2026-12-21)
 
 ## Human Review and AI Policy
 

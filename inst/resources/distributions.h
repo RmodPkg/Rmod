@@ -248,7 +248,7 @@ inline double pgenbeta(const double q, const double shape1, const double shape2,
 // Automatic differentiation (Eigen::AutoDiffScalar)
 // overloads are only enabled if at least one argument is an AutoDiffScalar, all other arguments are double
 
-#ifdef EIGEN_AUTODIFF_MODULE
+#if defined(EIGEN_AUTODIFF_MODULE) || defined(EIGEN_AUTODIFF_MODULE_H)
 
 namespace distr {
 
@@ -492,7 +492,7 @@ inline distr::ad_type pgenbeta(const Q& q, const A& shape1, const B& shape2, con
 
 #undef RMOD_AD_ENABLE
 
-#endif  // EIGEN_AUTODIFF_MODULE
+#endif  // defined(EIGEN_AUTODIFF_MODULE) || defined(EIGEN_AUTODIFF_MODULE_H)
 
 }  // namespace Rmod
 

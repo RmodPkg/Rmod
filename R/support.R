@@ -419,26 +419,6 @@ batch_convert_files = function(indir, outdir = NULL, in_ext, out_ext, recursive 
   return(invisible(successful_conversions))
 }
 
-# compare dot separated version number (as string) with minimum version
-compare_versions = function(version, minversion) {
-  v1 = as.numeric(unlist(strsplit(version, "\\.")))
-  v2 = as.numeric(unlist(strsplit(minversion, "\\.")))
-
-  max_length = max(length(v1), length(v2))
-
-  v1 = c(v1, rep(0, max_length - length(v1)))
-  v2 = c(v2, rep(0, max_length - length(v2)))
-
-  for (i in 1:max_length) {
-    if (v1[i] > v2[i]) {
-      return(TRUE)
-    } else if (v1[i] < v2[i]) {
-      return(FALSE)
-    }
-  }
-  return(TRUE)
-}
-
 # computes the md5 hash
 md5 = function(str) {
   digest::digest(str, algo = "md5", serialize = FALSE)
